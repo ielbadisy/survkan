@@ -1,0 +1,606 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{booktabs,array,enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\silu}{\operatorname{silu}}
+\newcommand{\rcs}{\operatorname{rcs}}
+\newcommand{\diff}{\,\mathrm{d}}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\title{FP-KAN: theory, definitions, and formulas\\[4pt]
+\large Working document for the Statistics in Medicine manuscript}
+\author{Imad El Badisy}
+\date{Draft of 30 September 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document collects every definition, formula, and formal statement behind the flexible
+parametric Kolmogorov-Arnold network (FP-KAN) implemented in the R package \texttt{survkan}
+(function \texttt{fpkan()}). FP-KAN places a Kolmogorov-Arnold network (KAN) inside the
+Royston-Parmar flexible parametric survival model: the network replaces the linear covariate
+terms on the scale of a transformed survival function, while time enters through restricted
+cubic splines of log time. The likelihood is available in closed form, the Royston-Parmar
+model is recovered exactly when the network edges are linear, time-varying effects are
+structured per covariate and can be shrunk toward proportionality with a group lasso, and
+covariate effects are summarized by a time-indexed average marginal effect with bootstrap
+intervals. Each statement is tied to the corresponding code path so that the manuscript can
+cite it without ambiguity.
+\end{abstract}
+
+\tableofcontents
+
+%======================================================================
+\section{Data and notation}\label{sec:data}
+
+We observe $n$ independent rows $(t_{0i}, t_i, d_i, \bm{x}_i)$, $i=1,\dots,n$, where
+$t_i>0$ is the exit time (event or censoring), $d_i\in\{0,1\}$ the event indicator,
+$t_{0i}\in[0,t_i)$ an optional delayed-entry (left-truncation) time, and
+$\bm{x}_i\in\R^p$ the covariate vector after preprocessing (Section~\ref{sec:prep}).
+Rows without delayed entry have $t_{0i}=0$. We assume that, given $\bm x$, censoring
+and entry are independent of the event time $T$ (non-informative censoring and
+independent truncation). The conditional survival, cumulative hazard, and hazard functions
+are $S(t\mid\bm x)=\Pr(T>t\mid\bm x)$, $H(t\mid\bm x)=-\log S(t\mid\bm x)$, and
+$h(t\mid\bm x)=\partial H(t\mid\bm x)/\partial t$. We write $s=\log t$ throughout and
+$\mathcal D=\{i: d_i=1\}$ for the event rows, with $D=|\mathcal D|$.
+
+\subsection{Preprocessing}\label{sec:prep}
+A blueprint is learned on the training data and applied unchanged at prediction time.
+Numeric covariates are imputed by their training median and standardized,
+$z = (x - c)/\sigma$, with $c$ and $\sigma$ the training mean and standard deviation.
+Categorical covariates are one-hot encoded. The network sees the standardized
+matrix; effects reported on the original scale are rescaled by $1/\sigma$ (Section~\ref{sec:ame}).
+
+%======================================================================
+\section{Kolmogorov-Arnold network}\label{sec:kan}
+
+\subsection{B-spline edge functions}
+Fix a spline degree $k$ (default $k=3$) and a grid of $G$ intervals (default $G=5$) on an
+input range $[a,b]$, with grid points $a=u_0<u_1<\dots<u_G=b$. The grid is extended by $k$
+knots on each side with the average step, giving $G+2k+1$ knots and $G+k$ B-spline basis
+functions $B_1,\dots,B_{G+k}$ of degree $k$ \citep{eilers1996}. On $[a,b]$ they form a
+partition of unity and, by Marsden's identity, reproduce linear functions:
+\begin{equation}\label{eq:marsden}
+\sum_{b=1}^{G+k} B_b(x)=1,\qquad \sum_{b=1}^{G+k}\xi_b B_b(x)=x,\qquad x\in[a,b],
+\end{equation}
+where $\xi_b$ is the Greville abscissa of $B_b$ (the mean of its $k$ interior knots).
+
+\begin{definition}[KAN edge]\label{def:edge}
+A KAN edge is the univariate function
+\begin{equation}\label{eq:edge}
+\phi(x) = w_b\,\silu(x) + w_s\sum_{b=1}^{G+k} c_b B_b(x),\qquad \silu(x)=\frac{x}{1+e^{-x}},
+\end{equation}
+with base weight $w_b$, spline weight $w_s$, and spline coefficients $\bm c=(c_1,\dots,c_{G+k})$
+\citep{liu2024kan}.
+\end{definition}
+
+\begin{definition}[KAN layer and network]\label{def:layer}
+A KAN layer with $n_{\rm in}$ inputs and $n_{\rm out}$ outputs maps $\bm u\in\R^{n_{\rm in}}$ to
+\begin{equation}\label{eq:layer}
+v_o = \beta_o + \sum_{i=1}^{n_{\rm in}}\phi_{o,i}(u_i),\qquad o=1,\dots,n_{\rm out},
+\end{equation}
+with one edge $\phi_{o,i}$ per input-output pair and a node bias $\beta_o$. A KAN with
+widths $(n_0,n_1,\dots,n_L)$ is the composition of $L$ such layers,
+$\bm f = \Phi_L\circ\dots\circ\Phi_1$. With $L=1$ the network is additive in its inputs.
+\end{definition}
+
+The architecture is motivated by the Kolmogorov-Arnold representation theorem, which writes
+any continuous multivariate function on a cube as sums and compositions of univariate
+functions; the inner and outer functions of the exact representation can be very rough,
+so the theorem motivates the architecture rather than guaranteeing smooth approximation
+\citep{schmidthieber2021,liu2024kan}.
+
+\subsection{Grid update}\label{sec:grid}
+During the first $U$ epochs (default $U=10$) the grid of each input is re-placed from the
+current training inputs of that layer: the new grid points mix $G+1$ sample quantiles with a
+uniform grid over the sample range, $u_g = \epsilon_g\,u_g^{\rm unif} + (1-\epsilon_g)\,u_g^{\rm quant}$,
+with $\epsilon_g=1$ (uniform grid) by default in FP-KAN. After each re-placement every outgoing
+spline of the input is refit by ridge-stabilized least squares so that the new spline matches
+the old one on the sample, and the Adam state is reset.
+
+%======================================================================
+\section{Time bases}\label{sec:time}
+
+\subsection{Restricted cubic splines of log time}
+Let $\kappa_{\min}<\kappa_1<\dots<\kappa_{m}<\kappa_{\max}$ be knots on the log-time scale.
+The restricted cubic spline basis in the Royston-Parmar parameterization
+\citep{royston2002,lambert2009} is $\rcs(s)=(s, v_1(s),\dots,v_m(s))$ with
+\begin{equation}\label{eq:rcs}
+v_j(s) = (s-\kappa_j)_+^3 - \lambda_j (s-\kappa_{\min})_+^3 - (1-\lambda_j)(s-\kappa_{\max})_+^3,
+\qquad \lambda_j=\frac{\kappa_{\max}-\kappa_j}{\kappa_{\max}-\kappa_{\min}},
+\end{equation}
+which is cubic between knots and linear beyond the boundary knots. Its derivative
+$\rcs'(s)=(1, v_1'(s),\dots,v_m'(s))$ uses $\frac{\diff}{\diff s}(s-\kappa)_+^3 = 3(s-\kappa)_+^2$.
+
+\paragraph{Knots.} For a spline with \texttt{df} degrees of freedom, the boundary knots are the
+minimum and maximum of the event log-times $\{\log t_i: i\in\mathcal D\}$ and the $\texttt{df}-1$
+interior knots are the event log-time centiles at $1/\texttt{df},\dots,(\texttt{df}-1)/\texttt{df}$
+(interior knots that coincide with a boundary are dropped). The baseline uses
+$\texttt{df}=3$ and the time-varying part $\texttt{tve.df}=2$ by default.
+
+\subsection{Baseline and time-varying bases}
+Let $\rcs_0$ be the baseline basis (with $p_0-1$ columns) and $\rcs_K$ the time-varying basis
+(with $K$ columns, $K=\texttt{tve.df}$). Define the raw matrices at the $D$ event log-times,
+$A_0 = [\bm 1, \rcs_0(\bm s_{\mathcal D})]\in\R^{D\times p_0}$ and
+$A_K=[\bm 1, \rcs_K(\bm s_{\mathcal D})]\in\R^{D\times (K+1)}$, with thin QR factorizations
+$A_0=Q_0R_0$ and $A_K=Q_KR_K$. The raw columns reach values in the hundreds, which a first-order
+optimizer handles poorly, so they are re-expressed in an orthonormal basis of the same span, as
+in \texttt{rstpm2}:
+\begin{align}
+\bm B_0(s) &= [1,\rcs_0(s)]\,T_0, & T_0 &= \sqrt{D}\,R_0^{-1},\label{eq:B0}\\
+\bm B_K(s) &= [1,\rcs_K(s)]\,T_K, & T_K &= \sqrt{D}\,R_K^{-1}\,[\bm 0\;\; I_K]^{\top},\label{eq:BK}
+\end{align}
+that is, $T_K$ keeps the last $K$ columns of $\sqrt D R_K^{-1}$. At the event times the columns of
+$\bm B_0$ are orthogonal with mean square one. The derivatives $\bm B_0'(s)$ and $\bm B_K'(s)$ with
+respect to $s$ are obtained by replacing $[1,\rcs(s)]$ with $[0,\rcs'(s)]$.
+
+\begin{lemma}[Span of the time bases]\label{lem:span}
+(i) $\operatorname{span}\bm B_0 = \operatorname{span}\{1,\rcs_0\}$.
+(ii) $\operatorname{span}\{1,\bm B_K\} = \operatorname{span}\{1,\rcs_K\}$.
+\end{lemma}
+\begin{proof}
+(i) $T_0$ is invertible. (ii) $R_K^{-1}$ is upper triangular with nonzero diagonal, so its
+lower-right $K\times K$ block, which maps $\rcs_K$ to the non-constant part of $\bm B_K$, is
+upper triangular with nonzero diagonal and hence invertible. Each column of $\bm B_K$ therefore
+equals a constant plus an invertible linear combination of $\rcs_K$.
+\end{proof}
+
+%======================================================================
+\section{The FP-KAN model}\label{sec:model}
+
+\subsection{Link scales}
+Following \citet{royston2002}, the model is specified on a transformed survival scale
+$\eta = \ell\{S(t\mid\bm x)\}$ with three choices of link $\ell$:
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+Scale & $\eta=\ell(S)$ & $S=\ell^{-1}(\eta)$ & Linear-predictor special case\\
+\midrule
+hazard (default) & $\log\{-\log S\}$ & $\exp(-e^{\eta})$ & Weibull / PH\\
+odds & $\log\{(1-S)/S\}$ & $(1+e^{\eta})^{-1}$ & log-logistic / PO\\
+normal (probit) & $\Phi^{-1}(1-S)$ & $\Phi(-\eta)$ & log-normal\\
+\bottomrule
+\end{tabular}
+\end{center}
+On the hazard scale $\eta=\log H(t\mid\bm x)$. We write
+\begin{equation}\label{eq:gfun}
+\log S(\eta),\qquad g(\eta)=\log\Big\{-\frac{\partial\log S(\eta)}{\partial\eta}\Big\},
+\end{equation}
+so that $g(\eta)=\eta$ (hazard), $g(\eta)=\eta-\operatorname{softplus}(\eta)$ (odds), and
+$g(\eta)=\log\varphi(\eta)-\log\Phi(-\eta)$ (normal, the log inverse Mills ratio), with
+$\operatorname{softplus}(\eta)=\log(1+e^{\eta})$ and $\varphi,\Phi$ the standard normal density
+and distribution function.
+
+\subsection{Predictor}
+\begin{definition}[FP-KAN]\label{def:fpkan}
+Let $\bm f=(f_0,f_1,\dots,f_K):\R^p\to\R^{K+1}$ be a KAN with $K+1$ outputs. The FP-KAN
+predictor is
+\begin{equation}\label{eq:eta}
+\eta(t,\bm x) = \bm B_0(\log t)^{\top}\bm\gamma + f_0(\bm x) + \sum_{k=1}^{K} f_k(\bm x)\,B_{K,k}(\log t),
+\end{equation}
+with baseline coefficients $\bm\gamma\in\R^{p_0}$ and $S(t\mid\bm x)=\ell^{-1}\{\eta(t,\bm x)\}$.
+The output $f_0$ is the proportional part and $f_1,\dots,f_K$ the time-varying part. With $K=0$
+(\texttt{tve.df = 0}) the model is proportional on the chosen scale.
+\end{definition}
+
+Its derivative in log time is available in closed form in the same bases,
+\begin{equation}\label{eq:deta}
+\eta'(t,\bm x) := \frac{\partial\eta}{\partial\log t} = \bm B_0'(\log t)^{\top}\bm\gamma + \sum_{k=1}^{K} f_k(\bm x)\,B_{K,k}'(\log t).
+\end{equation}
+The model defines a proper survival function only if $\eta'(t,\bm x)>0$ for all $t$ (so that
+$S$ decreases); Section~\ref{sec:mono} explains how this is enforced.
+
+\subsection{Hazard and density}
+Since $\partial\log t/\partial t = 1/t$,
+\begin{align}
+h(t\mid\bm x) &= -\frac{\partial\log S}{\partial t} = \frac{\eta'(t,\bm x)}{t}\,\exp\{g(\eta(t,\bm x))\},\label{eq:hazard}\\
+\log f(t\mid\bm x) &= \log\eta'(t,\bm x) - \log t + g\{\eta(t,\bm x)\} + \log S\{\eta(t,\bm x)\}.\label{eq:density}
+\end{align}
+On the hazard scale \eqref{eq:hazard} is $h=\eta' e^{\eta}/t$; on the odds scale
+$h=(\eta'/t)\,e^{\eta}/(1+e^{\eta})$; on the normal scale $h=(\eta'/t)\,\varphi(\eta)/\Phi(-\eta)$.
+
+\subsection{Additive structure and varying coefficients}\label{sec:additive}
+With no hidden layer ($L=1$), each output is additive over the $p$ inputs,
+$f_k(\bm x)=\beta_k+\sum_{j}\phi_{k,j}(x_j)$, and \eqref{eq:eta} becomes
+\begin{equation}\label{eq:additive}
+\eta(t,\bm x) = s_0(\log t) + \sum_{j=1}^{p} g_j(x_j,t),\qquad
+g_j(x_j,t)=\phi_{0,j}(x_j)+\sum_{k=1}^{K}\phi_{k,j}(x_j)\,B_{K,k}(\log t),
+\end{equation}
+where $s_0(\log t)=\bm B_0(\log t)^{\top}\bm\gamma+\beta_0+\sum_k\beta_kB_{K,k}(\log t)$ collects
+the baseline. Each covariate contributes a surface $g_j(x_j,t)$ of rank at most $K+1$: a sum of
+products of a function of $x_j$ and a function of time. For fixed $x_j$ this is a smooth
+varying-coefficient term in the sense of \citet{hastie1993}; for fixed $t$ it is a nonlinear
+effect as in a generalized additive model. The model is therefore a nonlinear, time-varying
+additive model on the transformed survival scale, with interactions between covariates only
+through hidden layers ($L\ge2$). A single-layer model is a neural additive model
+\citep{agarwal2021} with spline edges, fitted on a survival likelihood.
+
+The decomposition \eqref{eq:additive} is identified up to constants: a constant can be moved
+between $s_0$, the biases, and each $\phi_{0,j}$. Reported effects are contrasts
+(Section~\ref{sec:estimands}) and are unaffected.
+
+%======================================================================
+\section{Nesting of the Royston-Parmar model}\label{sec:nesting}
+
+\begin{definition}[Royston-Parmar model with time-varying effects]
+The Royston-Parmar (RP) model \citep{royston2002,lambert2009} with baseline spline
+$\rcs_0$ and time-varying spline $\rcs_K$ for a covariate set $\mathcal T$ is
+\begin{equation}\label{eq:rp}
+\eta(t,\bm x) = \gamma_0 + \rcs_0(\log t)^{\top}\bm\gamma_1 + \bm x^{\top}\bm\beta
++ \sum_{j\in\mathcal T} x_j\,\rcs_K(\log t)^{\top}\bm\delta_j .
+\end{equation}
+With $\mathcal T=\emptyset$ it is the proportional (PH on the hazard scale) RP model.
+\end{definition}
+
+\begin{proposition}[Exact nesting]\label{prop:nesting}
+Consider an FP-KAN with no hidden layer and linear edges, i.e.\ $w_{b}=0$ and spline
+coefficients $c_{k,j,b}=\theta_{k,j}\,\xi_b$ so that, by \eqref{eq:marsden},
+$\phi_{k,j}(x)=\theta_{k,j}\,x$ on the grid range, and with zero biases $\beta_k=0$ on the
+time-varying outputs $k\ge1$ (as in the warm start of Section~\ref{sec:warm}). Then:
+\begin{enumerate}[label=(\roman*)]
+\item with $K=0$, the set of predictors \eqref{eq:eta} equals the proportional RP model
+\eqref{eq:rp} with $\mathcal T=\emptyset$;
+\item with $K\ge1$, it equals the RP model \eqref{eq:rp} with all covariates time-varying,
+$\mathcal T=\{1,\dots,p\}$, the same knots, and the same $\texttt{df}$ and $\texttt{tve.df}$;
+\item the FP-KAN likelihood (Section~\ref{sec:lik}) then coincides with the RP full likelihood,
+so the maximizers coincide.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+(i) With linear edges $f_0(\bm x)=\beta_0+\bm\theta_0^{\top}\bm x$, and
+$\bm B_0^{\top}\bm\gamma$ spans $\{1,\rcs_0\}$ by Lemma~\ref{lem:span}(i); the constant
+$\beta_0$ is absorbed in the intercept. (ii) Write
+$B_{K,k}(s)=a_k+\rcs_K(s)^{\top}\bm m_k$, with $a_k$ a constant. Then, since $\beta_k=0$,
+\[
+\sum_{k=1}^{K} f_k(\bm x)B_{K,k}(s) = \bm x^{\top}\Big(\sum_k a_k\bm\theta_k\Big)
++ \sum_{j=1}^{p} x_j\,\rcs_K(s)^{\top}\big(M\bm\theta_{\cdot j}\big),\qquad M=[\bm m_1,\dots,\bm m_K].
+\]
+The first term is linear in $\bm x$ and is absorbed in $\bm x^{\top}\bm\beta$ through $\bm\theta_0$.
+Since $M$ is invertible (Lemma~\ref{lem:span}(ii)), $\bm\delta_j=M\bm\theta_{\cdot j}$ ranges over
+all of $\R^K$ as $\bm\theta_{\cdot j}$ does, and the map is one to one. (iii) Both models are fitted by the
+full likelihood \eqref{eq:loglik}, whose value depends on the parameters only through $\eta$
+and $\eta'$.
+\end{proof}
+
+\begin{remark}[Output biases]
+When the biases $\beta_k$ of the time-varying outputs are free, as during stochastic training,
+the model also contains the time-only terms $\sum_k\beta_kB_{K,k}(\log t)$, so the baseline is
+the RCS on the union of the baseline and time-varying knots. The linear FP-KAN is then a
+slight enlargement of the RP-TVE model, which it still contains ($\beta_k=0$).
+\end{remark}
+
+\begin{remark}
+Proposition~\ref{prop:nesting} holds on the grid range of each edge. The linear warm start
+(Section~\ref{sec:warm}) sets the grid to the range of the training inputs; outside it the
+B-splines vanish and the edge reduces to $w_b\silu(x)$. This matches the usual caution about
+extrapolating spline models. The package tests check the proposition numerically against
+\texttt{rpsurv}: with the \texttt{rpsurv} coefficients plugged into linear edges, the FP-KAN
+log-likelihood equals the RP-TVE log-likelihood on all three scales (tolerance $10^{-8}$), and
+\texttt{fpkan(..., tve.df = 0, epochs = 0)} returns the proportional RP maximum likelihood fit
+(log-likelihood and predicted survival agree).
+\end{remark}
+
+\begin{corollary}
+Every RP model with all covariates proportional or all time-varying is a member of the
+FP-KAN family with $L=1$, and the penalized FP-KAN fit shrinks toward it as the smoothness
+parameter grows (Proposition~\ref{prop:nullspace}).
+\end{corollary}
+
+%======================================================================
+\section{Likelihood}\label{sec:lik}
+
+\subsection{Full log-likelihood with left truncation}
+Under the assumptions of Section~\ref{sec:data}, the contribution of row $i$ is
+$f(t_i\mid\bm x_i)^{d_i}S(t_i\mid\bm x_i)^{1-d_i}/S(t_{0i}\mid\bm x_i)$. With
+\eqref{eq:density}, writing $\eta_i=\eta(t_i,\bm x_i)$, $\eta_i'=\eta'(t_i,\bm x_i)$ and
+$\eta_{0i}=\eta(t_{0i},\bm x_i)$,
+\begin{equation}\label{eq:loglik}
+\ell_i = d_i\big[\log\eta_i' - \log t_i + g(\eta_i)\big] + \log S(\eta_i) - \mathbb 1\{t_{0i}>0\}\log S(\eta_{0i}).
+\end{equation}
+The term $-\log t_i$ does not depend on the parameters. No numerical integration is needed:
+$S$ is modeled directly and the hazard follows from $\eta'$ in closed form. This is the key
+computational difference from KAN models of the log hazard, where $H(t\mid\bm x)=\int_0^t h$
+must be approximated by quadrature \citep{mastroleo2026,logothetis2026}.
+
+\subsection{Monotonicity}\label{sec:mono}
+The logarithm in \eqref{eq:loglik} requires $\eta_i'>0$ at event times. We use a $C^1$ log
+barrier with threshold $\varepsilon=10^{-3}$,
+\begin{equation}\label{eq:barrier}
+\widetilde{\log}(u)=\begin{cases}\log u, & u>\varepsilon,\\ \log\varepsilon + (u-\varepsilon)/\varepsilon, & u\le\varepsilon,\end{cases}
+\end{equation}
+continued linearly below $\varepsilon$ so that the loss stays finite and differentiable, and a
+quadratic penalty
+\begin{equation}\label{eq:monopen}
+R_i = \rho\big[(\varepsilon-\eta_i')_+^2 + (\varepsilon-\eta'(\tilde t_i,\bm x_i))_+^2\big],\qquad \rho=100,
+\end{equation}
+at the exit time of every row and at one monitor time $\tilde t_i$ per row, drawn once, with
+replacement, from the observed event times. The monitor term spreads the constraint over the
+follow-up range rather than only at the observed exit times. As in the linear RP model,
+monotonicity is enforced where the data are, not globally.
+
+\subsection{Objective}
+The data loss is the mean negative log-likelihood plus the monotonicity penalty,
+\begin{equation}\label{eq:dataloss}
+\mathcal L_{\rm data}(\bm\vartheta,\bm\gamma) = \frac1n\sum_{i=1}^{n}\big\{-\tilde\ell_i + R_i\big\},
+\end{equation}
+where $\tilde\ell_i$ is \eqref{eq:loglik} with $\widetilde{\log}$ and $\bm\vartheta$ collects all
+network parameters. The penalized objective is
+\begin{equation}\label{eq:objective}
+\mathcal L(\bm\vartheta,\bm\gamma) = \mathcal L_{\rm data} + \lambda_s P_s(\bm\vartheta) + P_{\rm tve}(\bm\vartheta;\bm\tau)
++ \lambda\,P_{\rm ent}(\bm\vartheta;\mu_1,\mu_2),
+\end{equation}
+with the smoothness penalty $P_s$ (Section~\ref{sec:smooth}), the time-varying-effect group
+penalty $P_{\rm tve}$ (Section~\ref{sec:tve}), and the entropy/$L_1$ edge regularizer of
+\citet{liu2024kan}, $P_{\rm ent}$, which is off by default ($\lambda=0$).
+
+\begin{proposition}[Unbiased mini-batch gradients]\label{prop:minibatch}
+Let $\mathcal B\subset\{1,\dots,n\}$ be a batch drawn uniformly without replacement, of size $m$.
+Then $\E\big[m^{-1}\sum_{i\in\mathcal B}\nabla\{-\tilde\ell_i+R_i\}\big]=\nabla\mathcal L_{\rm data}$.
+\end{proposition}
+\begin{proof}
+Each row enters the batch with probability $m/n$ and $\mathcal L_{\rm data}$ is a mean of row
+terms that depend only on that row's data and the shared parameters.
+\end{proof}
+This separability is a property of the full likelihood. The Cox partial likelihood
+\citep{cox1972} is not separable: the term of an event row involves its whole risk set, so a
+batch-wise partial likelihood (as used by \texttt{coxkan()} and by common deep Cox
+implementations \citep{katzman2018}) evaluates risk sets restricted to the batch and is only an
+approximation of the full-data objective; \citet{kvamme2019} study case-control approximations
+for this reason.
+
+%======================================================================
+\section{Penalties}\label{sec:pen}
+
+\subsection{Smoothness penalty}\label{sec:smooth}
+For an edge with parameters $(w_b,w_s,\bm c)$, let $(\Delta^2\bm c)_b=c_b-2c_{b+1}+c_{b+2}$ be the
+second differences of adjacent coefficients \citep{eilers1996}. The smoothness penalty sums over
+all edges of all layers,
+\begin{equation}\label{eq:psmooth}
+P_s(\bm\vartheta) = \sum_{\text{edges}}\Big\{w_s^2\,\|\Delta^2\bm c\|^2 + w_b^2\Big\}.
+\end{equation}
+The product $w_s\Delta^2\bm c$ is penalized so the penalty cannot be avoided by rescaling
+$\bm c$ against $w_s$, and the base weight is penalized so the nonlinear $\silu$ term is shrunk.
+The default is $\lambda_s = 1/D_{\rm train}$, the reciprocal of the number of training events.
+
+\begin{proposition}[Null space]\label{prop:nullspace}
+On a uniform grid, $P_s=0$ for an edge if and only if the edge is linear on its grid range.
+Hence, for a network with no hidden layer, the null space of $P_s$ is exactly the linear RP model
+of Proposition~\ref{prop:nesting}, and as $\lambda_s\to\infty$ the penalized fit tends to the
+maximum-likelihood linear RP fit.
+\end{proposition}
+\begin{proof}
+$P_s=0$ iff $w_b=0$ and $w_s\Delta^2\bm c=\bm 0$, i.e.\ $w_s\bm c$ is an affine sequence
+$c_b=\alpha+\beta b$. On a uniform grid the Greville abscissae are equally spaced,
+$\xi_b=\xi_1+(b-1)\delta$, so $w_s\bm c$ is an affine function of $\xi_b$ and by \eqref{eq:marsden}
+the edge is affine in $x$. The converse follows from the same identity. The limit statement
+follows because the penalized minimizers converge to minimizers of the data loss over the null
+space.
+\end{proof}
+The uniform grid is the FP-KAN default ($\epsilon_g=1$) for this reason. With a quantile grid
+the null space is the set of edges that are piecewise linear on the grid.
+
+\subsection{Group lasso on time-varying effects}\label{sec:tve}
+In the last layer, the edges from input $j$ into the outputs $k=1,\dots,K$ form the time-varying
+part of that input; in the additive model they are exactly the time-varying part of covariate
+$j$ in \eqref{eq:additive}. Let
+$e_{k,j} = w_{s,k,j}^2\|\bm c_{k,j}\|^2 + w_{b,k,j}^2$ be the size of edge $(k,j)$. The penalty
+\begin{equation}\label{eq:ptve}
+P_{\rm tve}(\bm\vartheta;\bm\tau) = \sum_{j=1}^{p}\tau_j\Big(\sum_{k=1}^{K}e_{k,j} + 10^{-8}\Big)^{1/2}
+\end{equation}
+is a group lasso \citep{yuan2006} with one group per input: it shrinks a covariate's whole
+time-varying part at once and leaves its proportional part ($k=0$) unpenalized. The constant
+$10^{-8}$ makes the penalty differentiable at zero. The default is $\tau_j=\tau=0.03$.
+
+\begin{proposition}[Group lasso in the linear parameterization]\label{prop:grouplasso}
+Under the linear parameterization of Proposition~\ref{prop:nesting}
+($w_b=0$, $w_s=1$, $\bm c_{k,j}=\theta_{k,j}\bm\xi$ with a common grid for all inputs),
+\[
+P_{\rm tve} = \|\bm\xi\|\sum_{j=1}^{p}\tau_j\,\big\|\bm\theta_{\cdot j}\big\|_2 + O(10^{-8}),\qquad \bm\theta_{\cdot j}=(\theta_{1,j},\dots,\theta_{K,j}),
+\]
+which is the group lasso on the time-varying coefficients of the RP model, with group
+weights $\tau_j\|\bm\xi\|$. Setting $\bm\theta_{\cdot j}=\bm 0$ makes covariate $j$ proportional.
+\end{proposition}
+\begin{proof}
+Substitute $e_{k,j}=\theta_{k,j}^2\|\bm\xi\|^2$ in \eqref{eq:ptve}.
+\end{proof}
+
+\begin{remark}
+The optimizers used (BFGS for the warm start, Adam for training) are not proximal, and the
+penalty is smoothed at zero, so groups are shrunk to near zero rather than exactly zero.
+Selection is read from the size of the time-varying part (for example the range of
+$\mathrm{AME}_j(t)$ over $t$) rather than from exact zeros.
+\end{remark}
+
+\paragraph{Adaptive weights.} Following \citet{wang2008}, adaptive weights come from a pilot fit:
+the unpenalized linear RP-TVE fit $\tilde{\bm\vartheta}$ (Section~\ref{sec:warm}) gives, for each
+input, $\|\tilde{\bm c}_{\cdot j}\|$, the norm of its time-varying spline coefficients, and
+\begin{equation}\label{eq:adaptive}
+\tau_j = \tau\big/\max\big(\|\tilde{\bm c}_{\cdot j}\|,10^{-3}\big)^{\nu},\qquad \nu\ge0,
+\end{equation}
+with $\nu=\texttt{tve.adaptive}$ ($\nu=0$ is the plain group lasso). Covariates with a small
+pilot time-varying effect receive a heavier penalty. Adaptive weights are used only for the
+additive network, where inputs are covariates.
+
+%======================================================================
+\section{Estimation}\label{sec:est}
+
+\subsection{Initialization and warm start}\label{sec:warm}
+The baseline starts from the Kaplan-Meier estimate $\hat S_{\rm KM}$: an ordinary least-squares
+fit of $\ell\{\hat S_{\rm KM}(t)\}$ on $\log t$ at the distinct event times with
+$0<\hat S_{\rm KM}<1$ gives an intercept and slope (the slope is set to 1 if not positive), mapped
+to $\bm\gamma$ through $T_0^{-1}$. Network coefficients are initialized with small noise
+(\texttt{noise\_scale} $=0.1$) on the grid $[-2,2]$, and the base weights of the last layer start at
+zero.
+
+With the warm start (default), a one-layer network with linear edges
+($\bm c_{k,j}=\theta_{k,j}\bm\xi$, $w_b=0$, $w_s=1$) is fitted on the same penalized objective
+(data loss plus $P_{\rm tve}$) by BFGS over $(\bm\gamma,\bm\theta)$. By
+Proposition~\ref{prop:nesting} this is the (group-penalized) RP maximum likelihood fit. For the
+additive network it is the starting network; for networks with hidden layers only its baseline
+$\bm\gamma$ is used.
+
+\subsection{Stochastic optimization}
+The objective \eqref{eq:objective} is minimized by Adam \citep{kingma2014} over mini-batches
+(default 256 rows, learning rate 0.01, at most 500 epochs), optionally with a cosine or step
+learning-rate schedule. Gradients are exact (analytic backpropagation through the B-spline and
+$\silu$ edges and through \eqref{eq:loglik}).
+
+\subsection{Early stopping and fallback}
+A random fraction (default 20\%) of the rows is held out. After each epoch the validation data
+loss $\mathcal L_{\rm data}$ is computed; training stops when it has not improved by more than
+$10^{-6}$ for 30 epochs (after at least 20 epochs), and the parameters of the best epoch are
+restored. For the additive network with a warm start, if no epoch improves on the validation loss
+of the warm start, the warm start (the linear RP fit) is returned. FP-KAN therefore falls back to
+the RP model when the data do not support departures from it.
+
+\subsection{Tuning by cross-validated deviance}\label{sec:tune}
+\texttt{tunefpkan()} selects $(\lambda_s,\texttt{tve.df},\tau)$ over a grid by $V$-fold
+cross-validation (default $V=5$), with folds stratified by the event indicator. For candidate
+$c$, with fold-$v$ validation rows $\mathcal V_v$ and early-stopped fit $\hat{\bm\vartheta}_{c,-v}$,
+\begin{equation}\label{eq:cvdev}
+\mathrm{CVD}(c) = \frac{2}{n}\sum_{v=1}^{V}|\mathcal V_v|\;\mathcal L_{\rm data}\big(\hat{\bm\vartheta}_{c,-v};\mathcal V_v\big),
+\end{equation}
+which is minus twice the held-out log-likelihood per row, up to the monotonicity penalty
+(zero in practice). The selected candidate is refitted on all rows for the median best epoch
+across folds, without early stopping.
+
+%======================================================================
+\section{Estimands and inference}\label{sec:estimands}
+
+\subsection{Time-varying average marginal effect}\label{sec:ame}
+\begin{definition}[$\mathrm{AME}_j(t)$]
+For a numeric covariate $x_j$, the average marginal effect at time $t$ on the link scale is
+\begin{equation}\label{eq:ame}
+\mathrm{AME}_j(t) = \frac1n\sum_{i=1}^{n}\frac{\partial\eta(t,\bm x_i)}{\partial x_{ij}} .
+\end{equation}
+\end{definition}
+On the hazard scale, $\mathrm{AME}_j(t)$ is the average derivative of the log cumulative hazard,
+i.e.\ the average log cumulative hazard ratio per unit of $x_j$. It is computed by central finite
+differences on the standardized scale and rescaled to the original units,
+\begin{equation}\label{eq:amefd}
+\widehat{\mathrm{AME}}_j(t) = \frac{1}{\sigma_j}\,\frac1n\sum_{i=1}^n
+\frac{\eta(t,\bm z_i+h\bm e_j)-\eta(t,\bm z_i-h\bm e_j)}{2h},\qquad h=10^{-3},
+\end{equation}
+with truncation error $O(h^2)$.
+
+\begin{proposition}[Reduction to RP time-varying coefficients]\label{prop:ame}
+In the additive model \eqref{eq:additive},
+$\mathrm{AME}_j(t) = n^{-1}\sum_i\big\{\phi_{0,j}'(x_{ij}) + \sum_k\phi_{k,j}'(x_{ij})B_{K,k}(\log t)\big\}$.
+Under the linear parameterization of Proposition~\ref{prop:nesting}, $\mathrm{AME}_j(t)=
+\theta_{0,j}+\sum_k\theta_{k,j}B_{K,k}(\log t)$, the time-varying coefficient $\beta_j(t)$ of the
+RP model; with $K=0$ it is the constant log cumulative hazard ratio, which on the hazard scale
+equals the Cox log hazard ratio.
+\end{proposition}
+
+\begin{remark}[Hazard ratios under time-varying effects]
+On the hazard scale, \eqref{eq:hazard} gives, for two covariate values,
+$\log\{h(t\mid\bm x)/h(t\mid\bm x^\ast)\} = \eta(t,\bm x)-\eta(t,\bm x^\ast) + \log\{\eta'(t,\bm x)/\eta'(t,\bm x^\ast)\}$.
+Under proportionality ($K=0$) $\eta'$ does not depend on $\bm x$ and the second term vanishes, so
+$\mathrm{AME}_j$ is a log hazard ratio. With time-varying effects the log hazard ratio adds the
+derivative term; \texttt{predict(type = "hazard")} returns \eqref{eq:hazard} directly for such
+contrasts \citep{lambert2009}.
+\end{remark}
+
+\subsection{Partial-dependence surface}
+For a grid of values $v$ of $x_j$ and reference value $v_0$ (the training median),
+\begin{equation}\label{eq:surface}
+\bar\eta_j(v,t) = \frac1n\sum_{i=1}^n\eta\big(t,\bm x_i^{(j\leftarrow v)}\big),\qquad
+\Delta_j(v,t)=\bar\eta_j(v,t)-\bar\eta_j(v_0,t),
+\end{equation}
+where $\bm x^{(j\leftarrow v)}$ sets $x_j=v$. In the additive model $\Delta_j(v,t)=g_j(v,t)-g_j(v_0,t)$
+exactly, so the surface recovers the covariate's component in \eqref{eq:additive}, free of the
+constant ambiguity.
+
+\subsection{Nonparametric bootstrap}\label{sec:boot}
+\texttt{bootfpkan()} draws $B$ (default 200) resamples of the rows with replacement
+\citep{efron1979} and refits FP-KAN on each with the same knots, time bases, preprocessing
+blueprint, and settings (including $\lambda_s$, $\tau$, and the warm start). When the original fit
+used early stopping, the out-of-bag rows serve as the validation set. For any functional
+$\psi$ of the fit (survival curves, hazards, $\mathrm{AME}_j(t)$, $\Delta_j(v,t)$), pointwise
+$1-\alpha$ intervals are the $\alpha/2$ and $1-\alpha/2$ percentiles of $\{\psi(\hat{\bm\vartheta}^{*b})\}_b$.
+
+\begin{remark}
+The intervals are conditional on the knots and on the tuning parameters; they do not propagate
+the selection of $(\lambda_s,\texttt{tve.df},\tau)$. They reflect sampling variability of the
+penalized fit, including its shrinkage, and are therefore intervals around a regularized target;
+their coverage for the unpenalized truth is a question for the simulation study.
+\end{remark}
+
+%======================================================================
+\section{Relation to other KAN survival models}\label{sec:related}
+
+\begin{center}
+\small
+\begin{tabular}{p{2.0cm}p{3.0cm}p{2.7cm}p{3.4cm}p{2.3cm}}
+\toprule
+Model & Modeled quantity & Role of time & Survival / loss & Nests\\
+\midrule
+CoxKAN \citep{knottenbelt2024} & log partial hazard $f(\bm x)$ & not an input (PH) & Cox partial likelihood & Cox PH\\
+SurvKAN \citep{mastroleo2026} & $\log h(t\mid\bm x)=\mathrm{KAN}(\bm x,t)$ & network input & $H$ by trapezoid rule ($K=50$ points), full likelihood & \\
+KAPLAN-HR \citep{logothetis2026} & $\log h(t\mid\bm x)$ jointly in $(\bm x,t)$ & network input & $H$ by numerical integration & additive GAM (one layer)\\
+KAN-AFT \citep{kanaft2025} & $\log T = f(\bm x)+\varepsilon$ & outcome scale & censoring-adjusted losses (Buckley-James, IPCW, ...) & linear AFT\\
+FP-KAN (this work) & $\ell\{S(t\mid\bm x)\}$ & RCS of $\log t$, per-covariate outputs & closed-form full likelihood, left truncation & RP PH and RP-TVE\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The distinguishing features of FP-KAN are:
+(a) a closed-form likelihood with no quadrature, because the cumulative scale is modeled and the
+hazard follows analytically \eqref{eq:hazard};
+(b) exact nesting of the Royston-Parmar proportional and time-varying models
+(Proposition~\ref{prop:nesting}), with the smoothness penalty shrinking toward them
+(Proposition~\ref{prop:nullspace}) and a fallback to them when training does not improve on the
+warm start;
+(c) time-varying effects structured per covariate, as a varying-coefficient surface
+\eqref{eq:additive}, with group-lasso shrinkage toward proportionality
+(Proposition~\ref{prop:grouplasso});
+(d) the estimand $\mathrm{AME}_j(t)$, which reduces to the RP time-varying coefficient
+(Proposition~\ref{prop:ame}), with bootstrap intervals; and
+(e) a separable loss with unbiased mini-batch gradients (Proposition~\ref{prop:minibatch}),
+including delayed entry.
+Models of the log hazard with time as a network input are more flexible in how time and
+covariates interact (any interaction, not rank $K+1$ per covariate), at the cost of numerical
+integration and of effects that are harder to summarize per covariate.
+
+%======================================================================
+\section{Correspondence with the code}\label{sec:code}
+
+\begin{center}
+\small
+\begin{tabular}{p{5.3cm}p{9cm}}
+\toprule
+Item & \texttt{survkan} 0.7.0\\
+\midrule
+RCS basis \eqref{eq:rcs}, knots & \texttt{fp\_rcs\_basis()}, \texttt{fp\_default\_knots()} (\texttt{R/fpkan.R})\\
+Orthonormal bases \eqref{eq:B0}--\eqref{eq:BK} & \texttt{fp\_time\_basis()}, \texttt{fp\_time\_bases()}\\
+Log-likelihood \eqref{eq:loglik}, barrier, $\rho$, $\varepsilon$ & \texttt{fp\_loss\_and\_grad()}, \texttt{FP\_DETA\_EPS}, \texttt{FP\_MONO\_PEN} (\texttt{src/kan.cpp})\\
+Monitor times & \texttt{fp\_prepare()}\\
+$P_s$ \eqref{eq:psmooth}, $P_{\rm tve}$ \eqref{eq:ptve} & \texttt{smooth\_value\_grad()}, \texttt{tve\_value\_grad()}\\
+Adaptive weights \eqref{eq:adaptive} & \texttt{fp\_adaptive\_weights()}\\
+Warm start, fallback & \texttt{fp\_start\_head()}, \texttt{fp\_linear\_start()}, \texttt{fp\_train()}\\
+Grid update & \texttt{layer\_regrid()} (\texttt{src/kan.cpp})\\
+CV deviance \eqref{eq:cvdev} & \texttt{tunefpkan()}\\
+$\eta$, $\eta'$, predictions & \texttt{fp\_eta()}, \texttt{predict.fpkan()}\\
+AME \eqref{eq:amefd}, surface \eqref{eq:surface} & \texttt{kaneffect()}\\
+Bootstrap & \texttt{bootfpkan()} (\texttt{R/boot.R})\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\bibliographystyle{unsrtnat}
+\bibliography{../refs/refs}
+
+\end{document}
