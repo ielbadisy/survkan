@@ -165,7 +165,9 @@ fp_km <- function(time, status) {
 #' @param smooth Smoothness penalty on every edge: the squared second
 #'   differences of its spline coefficients plus its squared silu weight.
 #'   Its null space is the linear edges, so a large `smooth` returns the
-#'   Royston-Parmar model. Tune it with [tunefpkan()].
+#'   Royston-Parmar model. The default `NULL` uses one over the number of
+#'   training events, so the penalty weighs like a fixed prior whose
+#'   influence fades as events accrue. Tune it with [tunefpkan()].
 #' @param tve.penalty Group penalty shrinking time-varying effects toward
 #'   proportional ones: \eqn{\tau \sum_j \lVert \theta_j^{TVE} \rVert_2},
 #'   the sum over the inputs of the last layer (the covariates, in the
@@ -173,7 +175,7 @@ fp_km <- function(time, status) {
 #'   edges into the time-varying outputs. A whole covariate's time-varying
 #'   part is shrunk at once and its proportional part is left alone, so
 #'   noise covariates do not pick up spurious time-varying effects. `0`
-#'   (default) disables it.
+#'   disables it.
 #' @param tve.adaptive Exponent \eqn{\gamma} of an adaptive group penalty
 #'   (Wang and Leng 2008) for the additive network: covariate \eqn{j} is
 #'   penalized by \eqn{\tau / \lVert \tilde\theta_j^{TVE} \rVert_2^\gamma},
@@ -209,9 +211,9 @@ fp_km <- function(time, status) {
 #' }
 #' }
 #' @export
-fpkan <- function(formula, data, df = 4L, tve.df = 3L,
+fpkan <- function(formula, data, df = 3L, tve.df = 2L,
                   scale = c("hazard", "odds", "normal"), hidden = integer(0),
-                  smooth = 0, tve.penalty = 0, tve.adaptive = 0, warm_start = TRUE,
+                  smooth = NULL, tve.penalty = 0.03, tve.adaptive = 0, warm_start = TRUE,
                   grid = 5L, k = 3L, epochs = 500L, batch_size = 256L, lr = 0.01,
                   lambda = 0, mu1 = 1, mu2 = 1, grid_update = 10L, grid_eps = 1,
                   validation = 0.2, early_stopping = TRUE, patience = 30L,
@@ -226,6 +228,7 @@ fpkan <- function(formula, data, df = 4L, tve.df = 3L,
   val_idx <- integer(0)
   if (validation > 0) val_idx <- kan_with_seed(seed, sample.int(n, max(1L, floor(n * validation))))
   tr_idx <- setdiff(seq_len(n), val_idx)
+  if (is.null(smooth)) smooth <- 1 / sum(prep$status[tr_idx])
   settings <- fp_settings(epochs, batch_size, lr, lambda, mu1, mu2, grid_update, grid_eps,
                           early_stopping, patience, min_delta, min_epochs, lr_schedule,
                           seed, threads, verbose, smooth, tve.penalty, tve.adaptive)
@@ -453,8 +456,8 @@ fp_object <- function(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settin
 #' }
 #' }
 #' @export
-tunefpkan <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve.df = c(0L, 3L),
-                       tve.penalty = 0, df = 4L, scale = c("hazard", "odds", "normal"), hidden = integer(0),
+tunefpkan <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve.df = c(0L, 2L),
+                       tve.penalty = 0.03, df = 3L, scale = c("hazard", "odds", "normal"), hidden = integer(0),
                        folds = 5L, seed = 1L, ...) {
   call <- match.call()
   scale <- match.arg(scale)

@@ -7,12 +7,12 @@
 fpkan(
   formula,
   data,
-  df = 4L,
-  tve.df = 3L,
+  df = 3L,
+  tve.df = 2L,
   scale = c("hazard", "odds", "normal"),
   hidden = integer(0),
-  smooth = 0,
-  tve.penalty = 0,
+  smooth = NULL,
+  tve.penalty = 0.03,
   tve.adaptive = 0,
   warm_start = TRUE,
   grid = 5L,
@@ -59,7 +59,9 @@ samples.}
 \item{smooth}{Smoothness penalty on every edge: the squared second
 differences of its spline coefficients plus its squared silu weight.
 Its null space is the linear edges, so a large \code{smooth} returns the
-Royston-Parmar model. Tune it with \code{\link[=tunefpkan]{tunefpkan()}}.}
+Royston-Parmar model. The default \code{NULL} uses one over the number of
+training events, so the penalty weighs like a fixed prior whose
+influence fades as events accrue. Tune it with \code{\link[=tunefpkan]{tunefpkan()}}.}
 
 \item{tve.penalty}{Group penalty shrinking time-varying effects toward
 proportional ones: \eqn{\tau \sum_j \lVert \theta_j^{TVE} \rVert_2},
@@ -68,7 +70,7 @@ additive network) of the Euclidean norm of the parameters of their
 edges into the time-varying outputs. A whole covariate's time-varying
 part is shrunk at once and its proportional part is left alone, so
 noise covariates do not pick up spurious time-varying effects. \code{0}
-(default) disables it.}
+disables it.}
 
 \item{tve.adaptive}{Exponent \eqn{\gamma} of an adaptive group penalty
 (Wang and Leng 2008) for the additive network: covariate \eqn{j} is
