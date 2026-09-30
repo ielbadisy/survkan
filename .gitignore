@@ -5,3 +5,5 @@ src/*.so
 src/*.dll
 bench/survival/results/*.rds
 bench/survival/results/*.log
+bench/fpkan/results/*.rds
+bench/fpkan/results/*.log
