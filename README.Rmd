@@ -6,61 +6,73 @@ output: github_document
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.path = "man/figures/README-", out.width = "100%")
 ```
 
-# kan
+# survkan
 
-Kolmogorov-Arnold networks (KANs) for tabular regression, classification and
-survival analysis in R. Every edge of a KAN carries its own learnable
-univariate function (a B-spline plus a SiLU base term) and nodes simply add
-their inputs, following Liu et al. (2024), *KAN: Kolmogorov-Arnold Networks*,
-[arXiv:2404.19756](https://arxiv.org/abs/2404.19756).
+Kolmogorov-Arnold networks (KANs) for survival analysis in R. Every edge of a
+KAN carries its own learnable univariate function (a B-spline plus a SiLU base
+term) and nodes simply add their inputs (Liu et al., 2024,
+[arXiv:2404.19756](https://arxiv.org/abs/2404.19756)).
+
+Two models:
+
+* `fpkan()`: flexible parametric KAN (FP-KAN). A generalization of the
+  Royston-Parmar model in which a KAN replaces the linear predictor of the
+  log cumulative hazard (or log cumulative odds, or probit), so every
+  covariate effect can be nonlinear and time-varying. With linear edges it
+  reproduces the Royston-Parmar likelihood exactly. Supports left truncation.
+* `coxkan()`: Cox KAN, a nonlinear risk score fitted by the partial
+  likelihood, with Breslow survival curves.
 
 The engine is native C++ (RcppArmadillo, optional OpenMP). It exploits the
-local support of B-splines, so only `k + 1` basis functions are evaluated per
-input and the cost of a training step does not grow with the grid size. No
-`torch` or Python is needed.
+local support of B-splines, so the cost of a training step does not grow with
+the grid size. No `torch` or Python is needed.
 
 ## Installation
 
 ```r
 # install.packages("remotes")
-remotes::install_github("ielbadisy/kan")
+remotes::install_github("ielbadisy/survkan")
 ```
 
-## Example
+## Flexible parametric KAN
 
-```{r example, fig.height = 3.5}
-library(kan)
+```{r fpkan, fig.height = 3.5}
+library(survkan)
 set.seed(1)
-n <- 1000
-df <- data.frame(x1 = runif(n, -1, 1), x2 = runif(n, -1, 1), x3 = runif(n, -1, 1))
-df$y <- exp(sin(pi * df$x1) + df$x2^2) + rnorm(n, sd = 0.05)
-
-fit <- kan(y ~ ., df, hidden = 2, grid = c(5, 10), epochs = 200, lr = 0.02)
-fit
-kan_importance(fit)
-plot(fit)
-```
-
-Classification uses a factor outcome and survival a `survival::Surv()`
-outcome (Cox partial likelihood):
-
-```{r survival}
-set.seed(2)
-d <- data.frame(age = rnorm(500), marker = runif(500, -1, 1))
-t_event <- rexp(500, exp(sin(pi * d$marker) + 0.5 * d$age))
-t_cens <- rexp(500, 0.3)
+n <- 1500
+d <- data.frame(x1 = runif(n, -1, 1), x2 = runif(n, -1, 1), x3 = runif(n, -1, 1))
+# log H(t | x) = (1.5 + 0.8 x2) log(0.1 t) + sin(pi x1): x1 nonlinear, x2 time-varying
+k <- 1.5 + 0.8 * d$x2
+t_event <- exp((log(-log(runif(n))) - sin(pi * d$x1)) / k) / 0.1
+t_cens <- runif(n, 0, quantile(t_event, 0.9))
 d$time <- pmin(t_event, t_cens)
 d$status <- as.integer(t_event <= t_cens)
-sfit <- kan(survival::Surv(time, status) ~ ., d, hidden = integer(0), grid = 6)
-predict(sfit, d[1:3, ], type = "survival", times = c(0.5, 1, 2))
-kan_symbolic(sfit)[, c("input", "fun", "r2")]
+
+fit <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, df = 3, tve.df = 2)
+fit
+predict(fit, d[1:3, ], times = c(2, 5, 10))
+ame <- kaneffect(fit, "x2", times = c(2, 5, 10), type = "ame")$ame
+ame
+```
+
+`tunefpkan()` chooses the smoothness penalty and proportional vs
+time-varying effects by cross-validation.
+
+## Cox KAN
+
+```{r coxkan}
+cfit <- coxkan(survival::Surv(time, status) ~ ., d, hidden = integer(0), grid = 6)
+predict(cfit, d[1:3, ], type = "survival", times = c(2, 5, 10))
+kanimportance(cfit)
 ```
 
 ## Interpretability toolkit
 
-* `plot(fit, layer)` and `kan_edges()` show every learned edge function.
-* `kan_importance()` propagates edge magnitudes back to the predictors.
-* `lambda > 0` adds the L1 plus entropy sparsity penalty; `kan_prune()`
-  then removes weak hidden nodes and `kan_continue()` fine-tunes.
-* `kan_symbolic()` suggests closed-form expressions `c f(a x + b) + d` per
+* `plot(fit, layer)` and `kanedges()` show every learned edge function.
+* `kaneffect()` gives partial-dependence surfaces over covariate value and
+  time, and average marginal effects over time.
+* `kanimportance()` propagates edge magnitudes back to the predictors.
+* `lambda > 0` adds the L1 plus entropy sparsity penalty; `kanprune()`
+  then removes weak hidden nodes and `kancontinue()` fine-tunes.
+* `kansymbolic()` suggests closed-form expressions `c f(a x + b) + d` per
   edge.
