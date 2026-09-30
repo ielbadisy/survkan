@@ -11,6 +11,8 @@ fpkan(
   tve.df = 3L,
   scale = c("hazard", "odds", "normal"),
   hidden = integer(0),
+  smooth = 0,
+  warm_start = TRUE,
   grid = 5L,
   k = 3L,
   epochs = 500L,
@@ -20,7 +22,7 @@ fpkan(
   mu1 = 1,
   mu2 = 1,
   grid_update = 10L,
-  grid_eps = 0.02,
+  grid_eps = 1,
   validation = 0.2,
   early_stopping = TRUE,
   patience = 30L,
@@ -48,7 +50,20 @@ model with proportional effects on the chosen scale.}
 odds) or \code{"normal"} (probit).}
 
 \item{hidden}{Hidden layer widths; the default \code{integer(0)} gives the
-additive (directly readable) model.}
+additive (directly readable) model, which is also the most stable on
+small data. Hidden layers add interactions and are best kept for large
+samples.}
+
+\item{smooth}{Smoothness penalty on every edge: the squared second
+differences of its spline coefficients plus its squared silu weight.
+Its null space is the linear edges, so a large \code{smooth} returns the
+Royston-Parmar model. Tune it with \code{\link[=fpkan_tune]{fpkan_tune()}}.}
+
+\item{warm_start}{If \code{TRUE}, the network starts at the linear
+Royston-Parmar fit (obtained on the same likelihood) instead of at a
+random initialization; the additive network then keeps that fit when no
+training epoch improves its validation loss. With hidden layers only the
+baseline is warm-started.}
 
 \item{grid}{Number of spline grid intervals. A vector, e.g.
 \code{c(5, 10, 20)}, trains in stages and extends the grid between stages by
@@ -67,8 +82,9 @@ penalty.}
 \item{grid_update}{Number of initial epochs (per stage) at the start of
 which every grid is re-placed on the current layer inputs.}
 
-\item{grid_eps}{Mixing weight between a uniform grid (1) and a
-sample-quantile grid (0).}
+\item{grid_eps}{Weight of the uniform grid when the spline grids are
+updated; the default \code{1} keeps them uniform, as the smoothness penalty
+assumes.}
 
 \item{early_stopping}{Logical; stop when validation loss stops improving
 and restore the best parameters.}

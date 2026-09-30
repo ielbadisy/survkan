@@ -116,3 +116,50 @@ test_that("fpkan handles proportional models, other scales and left truncation",
   more <- kan_continue(fit, epochs = 5)
   expect_equal(length(more$head), length(fit$head))
 })
+
+test_that("the smoothness penalty gradient matches finite differences", {
+  set.seed(1)
+  X <- matrix(runif(120, -1, 1), 40); Y <- matrix(rnorm(40), 40)
+  L <- kan_init_cpp(c(3L, 2L, 1L), 4L, 3L, 0.3, -2, 2, 3L)
+  g <- kan_loss_grad_cpp(L, X, Y, 0L, 0, 1, 1, 1L, numeric(0), smooth = 0.7)
+  f <- function(L) kan_loss_grad_cpp(L, X, Y, 0L, 0, 1, 1, 1L, numeric(0), smooth = 0.7)$loss
+  expect_gt(g$reg, 0)
+  for (l in 1:2) for (nm in c("coef", "wb", "ws")) for (i in unique(pmin(c(1L, 7L, 1e6L), length(L[[l]][[nm]])))) {
+    Lp <- L; Lm <- L
+    Lp[[l]][[nm]][i] <- Lp[[l]][[nm]][i] + 1e-6; Lm[[l]][[nm]][i] <- Lm[[l]][[nm]][i] - 1e-6
+    expect_equal(g$grad[[l]][[nm]][i], (f(Lp) - f(Lm)) / 2e-6, tolerance = 1e-5)
+  }
+  # linear edges are in the null space of the penalty
+  lin <- fp_linear_layer(X, matrix(c(0.5, -1, 2), 1))
+  expect_equal(kan_loss_grad_cpp(list(lin), X, Y, 0L, 0, 1, 1, 1L, numeric(0), smooth = 5)$reg, 0)
+})
+
+test_that("the warm start is the Royston-Parmar maximum likelihood fit", {
+  skip_if_not_installed("survival")
+  skip_if_not_installed("rpsurv")
+  d <- survival::veteran
+  fit <- fpkan(survival::Surv(time, status) ~ age + karno + diagtime, d, df = 3, tve.df = 0,
+               epochs = 0, validation = 0, early_stopping = FALSE)
+  rp <- rpsurv::rpsurv(survival::Surv(time, status) ~ age + karno + diagtime, d, df = 3)
+  ll <- -nrow(d) * fp_val_loss(fit$layers, fit$train$x, fit$train$y, fit$task_code, fit$head, 1L)
+  expect_equal(ll, rp$loglik, tolerance = 1e-6)
+  p <- predict(rp, d[1:4, ], times = c(30, 100))
+  expect_equal(predict(fit, d[1:4, ], times = c(30, 100)),
+               matrix(p$est, 4, 2, byrow = TRUE), tolerance = 1e-5, ignore_attr = TRUE)
+})
+
+test_that("fpkan_tune cross-validates smoothness and proportionality", {
+  skip_if_not_installed("survival")
+  d <- fp_sim(300, seed = 5)
+  fit <- fpkan_tune(survival::Surv(time, status) ~ x1 + x2, d, smooth = c(0, 10),
+                    tve.df = c(0, 2), df = 3, folds = 3, epochs = 40)
+  expect_s3_class(fit, "fpkan")
+  expect_equal(nrow(fit$tuning), 4L)
+  expect_true(all(is.finite(fit$tuning$cv_deviance)))
+  best <- fit$tuning[which.min(fit$tuning$cv_deviance), ]
+  expect_equal(fit$tve.df, best$tve.df)
+  expect_equal(fit$settings$smooth, best$smooth)
+  S <- predict(fit, d[1:3, ], times = c(2, 6))
+  expect_true(all(S > 0 & S < 1))
+  expect_error(fpkan_tune(survival::Surv(time, status) ~ x1, d, validation = 0.1), "cannot be set")
+})

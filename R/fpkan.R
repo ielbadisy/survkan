@@ -105,7 +105,8 @@ fp_design <- function(time, status, entry, monitor, tb) {
 fp_start_head <- function(time, status, tb, scale) {
   p0 <- length(tb$knots0)
   head <- numeric(p0)
-  sf <- stats::approxfun(c(0, sort(time)), c(1, fp_km(time, status)), method = "constant", rule = 2)
+  sf <- stats::approxfun(c(0, sort(time)), c(1, fp_km(time, status)), method = "constant", rule = 2,
+                         ties = function(v) v[length(v)])
   ev <- sort(unique(time[status == 1]))
   S <- sf(ev)
   ok <- S > 0 & S < 1
@@ -158,7 +159,21 @@ fp_km <- function(time, status) {
 #' @param scale `"hazard"` (proportional hazards), `"odds"` (proportional
 #'   odds) or `"normal"` (probit).
 #' @param hidden Hidden layer widths; the default `integer(0)` gives the
-#'   additive (directly readable) model.
+#'   additive (directly readable) model, which is also the most stable on
+#'   small data. Hidden layers add interactions and are best kept for large
+#'   samples.
+#' @param smooth Smoothness penalty on every edge: the squared second
+#'   differences of its spline coefficients plus its squared silu weight.
+#'   Its null space is the linear edges, so a large `smooth` returns the
+#'   Royston-Parmar model. Tune it with [fpkan_tune()].
+#' @param warm_start If `TRUE`, the network starts at the linear
+#'   Royston-Parmar fit (obtained on the same likelihood) instead of at a
+#'   random initialization; the additive network then keeps that fit when no
+#'   training epoch improves its validation loss. With hidden layers only the
+#'   baseline is warm-started.
+#' @param grid_eps Weight of the uniform grid when the spline grids are
+#'   updated; the default `1` keeps them uniform, as the smoothness penalty
+#'   assumes.
 #' @param epochs,batch_size,lr,validation Training controls, as in
 #'   [kan()].
 #' @inheritParams kan
@@ -177,8 +192,9 @@ fp_km <- function(time, status) {
 #' @export
 fpkan <- function(formula, data, df = 4L, tve.df = 3L,
                   scale = c("hazard", "odds", "normal"), hidden = integer(0),
+                  smooth = 0, warm_start = TRUE,
                   grid = 5L, k = 3L, epochs = 500L, batch_size = 256L, lr = 0.01,
-                  lambda = 0, mu1 = 1, mu2 = 1, grid_update = 10L, grid_eps = 0.02,
+                  lambda = 0, mu1 = 1, mu2 = 1, grid_update = 10L, grid_eps = 1,
                   validation = 0.2, early_stopping = TRUE, patience = 30L,
                   min_delta = 1e-6, min_epochs = NULL,
                   lr_schedule = c("none", "cosine", "step"), noise_scale = 0.1,
@@ -186,6 +202,21 @@ fpkan <- function(formula, data, df = 4L, tve.df = 3L,
   call <- match.call()
   scale <- match.arg(scale)
   lr_schedule <- match.arg(lr_schedule)
+  prep <- fp_prepare(formula, data, df, tve.df, seed)
+  settings <- fp_settings(epochs, batch_size, lr, lambda, mu1, mu2, grid_update, grid_eps,
+                          early_stopping, patience, min_delta, min_epochs, lr_schedule,
+                          seed, threads, verbose, smooth)
+  n <- length(prep$time)
+  val_idx <- integer(0)
+  if (validation > 0) val_idx <- kan_with_seed(seed, sample.int(n, max(1L, floor(n * validation))))
+  tr_idx <- setdiff(seq_len(n), val_idx)
+  res <- fp_train(prep, tr_idx, val_idx, scale, hidden, grid, k, settings, warm_start,
+                  noise_scale, seed)
+  fp_object(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settings, warm_start, call)
+}
+
+# Parses the formula and builds the network inputs and the time design.
+fp_prepare <- function(formula, data, df, tve.df, seed) {
   mf <- stats::model.frame(formula, data = data, na.action = stats::na.pass)
   y <- stats::model.response(mf)
   if (!inherits(y, "Surv")) stop("The response must be a `survival::Surv()` object.", call. = FALSE)
@@ -204,65 +235,245 @@ fpkan <- function(formula, data, df = 4L, tve.df = 3L,
   if (any(time <= 0)) stop("All exit times must be positive.", call. = FALSE)
   if (any(entry < 0 | entry >= time)) stop("Entry times must satisfy 0 <= start < stop.", call. = FALSE)
   if (sum(status) < 2) stop("At least two events are needed.", call. = FALSE)
-  hidden <- as.integer(hidden)
-  grid <- as.integer(grid)
   tve.df <- as.integer(tve.df)
-  if (any(hidden < 1L)) stop("`hidden` widths must be positive.", call. = FALSE)
   if (tve.df < 0L) stop("`tve.df` must be non-negative.", call. = FALSE)
-  if (is.null(min_epochs)) min_epochs <- min(20L, as.integer(epochs))
-
   log_ev <- log(time[status == 1])
   knots0 <- fp_default_knots(log_ev, as.integer(df))
   knotsK <- if (tve.df > 0L) fp_default_knots(log_ev, tve.df) else numeric(0)
-  K <- if (tve.df > 0L) length(knotsK) - 1L else 0L
-  n <- length(time)
   ev_times <- time[status == 1]
-  monitor <- kan_with_seed(seed + 101L, ev_times[sample.int(length(ev_times), n, replace = TRUE)])
+  monitor <- kan_with_seed(seed + 101L, ev_times[sample.int(length(ev_times), length(time), replace = TRUE)])
   tb <- fp_time_basis(log_ev, knots0, knotsK)
-  Y <- fp_design(time, status, entry, monitor, tb)
-
   blueprint <- kan_train_blueprint(x)
-  X <- kan_apply_blueprint(blueprint, x)
-  sizes <- c(ncol(X), hidden, 1L + K)
+  list(X = kan_apply_blueprint(blueprint, x), Y = fp_design(time, status, entry, monitor, tb),
+       blueprint = blueprint, tb = tb, tve.df = tve.df,
+       K = if (tve.df > 0L) length(knotsK) - 1L else 0L,
+       time = time, status = status, entry = entry)
+}
 
-  val_idx <- integer(0)
-  if (validation > 0) val_idx <- kan_with_seed(seed, sample.int(n, max(1L, floor(n * validation))))
-  tr_idx <- setdiff(seq_len(n), val_idx)
+fp_settings <- function(epochs, batch_size, lr, lambda, mu1, mu2, grid_update, grid_eps,
+                        early_stopping, patience, min_delta, min_epochs, lr_schedule,
+                        seed, threads, verbose, smooth) {
+  if (is.null(min_epochs)) min_epochs <- min(20L, as.integer(epochs))
+  if (smooth < 0) stop("`smooth` must be non-negative.", call. = FALSE)
+  list(epochs = as.integer(epochs), batch_size = as.integer(batch_size), lr = lr,
+       lambda = lambda, mu1 = mu1, mu2 = mu2, grid_update = as.integer(grid_update),
+       grid_eps = grid_eps, early_stopping = early_stopping, patience = as.integer(patience),
+       min_delta = min_delta, min_epochs = as.integer(min_epochs),
+       lr_schedule = lr_schedule, seed = seed, threads = as.integer(threads),
+       verbose = verbose, smooth = smooth)
+}
 
-  layers <- kan_init_cpp(sizes, grid[1], as.integer(k), noise_scale, -2, 2, seed)
-  last <- length(layers)
-  layers[[last]]$wb[] <- 0
-  head <- fp_start_head(time[tr_idx], status[tr_idx], tb, scale)
-  settings <- list(epochs = as.integer(epochs), batch_size = as.integer(batch_size), lr = lr,
-                   lambda = lambda, mu1 = mu1, mu2 = mu2, grid_update = as.integer(grid_update),
-                   grid_eps = grid_eps, early_stopping = early_stopping, patience = as.integer(patience),
-                   min_delta = min_delta, min_epochs = as.integer(min_epochs),
-                   lr_schedule = lr_schedule, seed = seed, threads = as.integer(threads),
-                   verbose = verbose)
+# Linear Royston-Parmar fit on the network's own likelihood: one layer whose
+# edges are linear splines (coefficients theta * Greville abscissae, no silu
+# term), optimized over (head, theta) by BFGS. Returns that layer and head.
+fp_linear_start <- function(X, Y, task_code, head, nout, G, k, threads) {
+  lo <- min(X); hi <- max(X)
+  if (hi - lo < 1e-8) hi <- lo + 1
+  L <- kan_init_cpp(c(ncol(X), nout), G, k, 0, lo, hi, 1L)[[1]]
+  L$wb[] <- 0; L$ws[] <- 1; L$bias[] <- 0
+  nb <- dim(L$coef)[2]
+  xi <- vapply(seq_len(ncol(X)), function(i) {
+    kn <- L$knots[, i]
+    vapply(seq_len(nb), function(b) mean(kn[(b + 1):(b + k)]), 0)
+  }, numeric(nb))
+  xi <- matrix(xi, nb, ncol(X))
+  p0 <- length(head)
+  set_theta <- function(theta) {
+    th <- matrix(theta, nout, ncol(X))
+    for (i in seq_len(ncol(X))) L$coef[, , i] <- outer(th[, i], xi[, i])
+    L
+  }
+  memo <- new.env()
+  eval_at <- function(par) {
+    if (!identical(memo$par, par)) {
+      memo$par <- par
+      memo$res <- kan_loss_grad_cpp(list(set_theta(par[-seq_len(p0)])), X, Y, task_code,
+                                    0, 1, 1, threads, par[seq_len(p0)])
+    }
+    memo$res
+  }
+  fn <- function(par) eval_at(par)$loss
+  gr <- function(par) {
+    g <- eval_at(par)
+    gc <- g$grad[[1]]$coef
+    gt <- vapply(seq_len(ncol(X)), function(i) as.vector(matrix(gc[, , i], nout, nb) %*% xi[, i]),
+                 numeric(nout))
+    c(g$grad_head, as.vector(matrix(gt, nout, ncol(X))))
+  }
+  opt <- stats::optim(c(head, numeric(nout * ncol(X))), fn, gr, method = "BFGS",
+                      control = list(maxit = 1000, reltol = 1e-10))
+  list(layer = set_theta(opt$par[-seq_len(p0)]), head = opt$par[seq_len(p0)], loss = opt$value)
+}
+
+fp_val_loss <- function(layers, X, Y, task_code, head, threads) {
+  kan_loss_grad_cpp(layers, X, Y, task_code, 0, 1, 1, threads, head)$loss
+}
+
+# Trains one FP-KAN on rows tr_idx, early stopping on rows val_idx. With a
+# warm start the additive network starts at the linear Royston-Parmar fit
+# (the hidden-layer network only takes its baseline), and if no epoch
+# improves the validation loss on that start, the start is kept.
+fp_train <- function(prep, tr_idx, val_idx, scale, hidden, grid, k, settings, warm_start,
+                     noise_scale, seed) {
+  hidden <- as.integer(hidden)
+  grid <- as.integer(grid)
+  if (any(hidden < 1L)) stop("`hidden` widths must be positive.", call. = FALSE)
   task_code <- 4L + fp_scale_code(scale)
-  Xtr <- X[tr_idx, , drop = FALSE]
-  Ytr <- Y[tr_idx, , drop = FALSE]
-  Xva <- X[val_idx, , drop = FALSE]
-  Yva <- Y[val_idx, , drop = FALSE]
+  Xtr <- prep$X[tr_idx, , drop = FALSE]
+  Ytr <- prep$Y[tr_idx, , drop = FALSE]
+  Xva <- prep$X[val_idx, , drop = FALSE]
+  Yva <- prep$Y[val_idx, , drop = FALSE]
+  nout <- 1L + prep$K
+  sizes <- c(ncol(prep$X), hidden, nout)
+  head <- fp_start_head(prep$time[tr_idx], prep$status[tr_idx], prep$tb, scale)
+  layers <- kan_init_cpp(sizes, grid[1], as.integer(k), noise_scale, -2, 2, seed)
+  layers[[length(layers)]]$wb[] <- 0
+  if (warm_start) {
+    lin <- fp_linear_start(Xtr, Ytr, task_code, head, nout, grid[1], as.integer(k), settings$threads)
+    head <- lin$head
+    if (!length(hidden)) layers <- list(lin$layer)
+  }
+  start <- list(layers = layers, head = head)
+  start_val <- if (length(val_idx)) fp_val_loss(layers, Xva, Yva, task_code, head, settings$threads) else NA_real_
   history <- list()
-  for (s in seq_along(grid)) {
-    if (s > 1L) layers <- kan_regrid_cpp(layers, Xtr, grid[s], grid_eps, threads)
+  best_epoch <- 0L
+  for (s in seq_along(grid)[settings$epochs > 0L]) {
+    if (s > 1L) layers <- kan_regrid_cpp(layers, Xtr, grid[s], settings$grid_eps, settings$threads)
     res <- kan_run_training(layers, Xtr, Ytr, Xva, Yva, task_code, settings, seed + s - 1L, head)
     layers <- res$layers
     head <- res$head
+    best_epoch <- best_epoch + res$best_epoch
     history[[s]] <- data.frame(stage = s, grid = grid[s], epoch = seq_along(res$train_loss),
                                train_loss = res$train_loss,
                                val_loss = if (length(res$val_loss)) res$val_loss else NA_real_)
   }
+  history <- if (length(history)) do.call(rbind, history) else
+    data.frame(stage = integer(0), grid = integer(0), epoch = integer(0),
+               train_loss = numeric(0), val_loss = numeric(0))
+  val_loss <- if (length(val_idx)) fp_val_loss(layers, Xva, Yva, task_code, head, settings$threads) else NA_real_
+  kept_start <- FALSE
+  if (warm_start && !length(hidden) && length(val_idx) && isTRUE(settings$early_stopping) &&
+      start_val <= val_loss) {
+    layers <- start$layers
+    head <- start$head
+    val_loss <- start_val
+    best_epoch <- 0L
+    kept_start <- TRUE
+  }
+  list(layers = layers, head = head, sizes = sizes, task_code = task_code, history = history,
+       best_epoch = best_epoch, val_loss = val_loss, kept_start = kept_start)
+}
+
+fp_object <- function(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settings,
+                      warm_start, call, tuning = NULL) {
   structure(list(
-    layers = layers, head = head, sizes = sizes, task = "fpsurv", task_code = task_code,
-    scale = scale, time_basis = tb, knots = knots0, tve_knots = knotsK, tve.df = tve.df,
-    blueprint = blueprint, grid = grid, k = as.integer(k),
-    history = do.call(rbind, history),
-    train = list(x = Xtr, y = Ytr, x_val = Xva, y_val = Yva),
-    surv = list(time = time, status = status, entry = entry),
-    settings = settings, call = call
+    layers = res$layers, head = res$head, sizes = res$sizes, task = "fpsurv",
+    task_code = res$task_code, scale = scale, time_basis = prep$tb,
+    knots = prep$tb$knots0, tve_knots = prep$tb$knotsK, tve.df = prep$tve.df,
+    blueprint = prep$blueprint, grid = as.integer(grid), k = as.integer(k),
+    warm_start = warm_start, linear = res$kept_start, history = res$history,
+    train = list(x = prep$X[tr_idx, , drop = FALSE], y = prep$Y[tr_idx, , drop = FALSE],
+                 x_val = prep$X[val_idx, , drop = FALSE], y_val = prep$Y[val_idx, , drop = FALSE]),
+    surv = list(time = prep$time, status = prep$status, entry = prep$entry),
+    settings = settings, tuning = tuning, call = call
   ), class = c("fpkan", "kan"))
+}
+
+#' Tune an FP-KAN by cross-validation
+#'
+#' Chooses between proportional (`tve.df = 0`) and time-varying effects and
+#' the smoothness penalty `smooth` by K-fold cross-validated log-likelihood,
+#' then refits the chosen model on all rows for the median best number of
+#' epochs over the folds. Every candidate starts at the linear
+#' Royston-Parmar fit, and a large `smooth` shrinks every edge back to
+#' linear, so the grid spans the Royston-Parmar model (proportional or with
+#' linear time-varying effects) as well as the nonlinear FP-KAN, and the
+#' data decide how far to move from it.
+#'
+#' @inheritParams fpkan
+#' @param smooth Candidate smoothness penalties.
+#' @param tve.df Candidate time-varying degrees of freedom (`0` for
+#'   proportional effects).
+#' @param folds Number of cross-validation folds.
+#' @param ... Further arguments to [fpkan()] (training controls).
+#' @return A fitted `fpkan` object; its `tuning` element holds the
+#'   cross-validated deviance (per row) of every candidate.
+#' @examples
+#' \donttest{
+#' if (requireNamespace("survival", quietly = TRUE)) {
+#'   fit <- fpkan_tune(survival::Surv(time, status) ~ age + karno, survival::veteran,
+#'                     smooth = c(0, 1), folds = 3, epochs = 50)
+#'   fit$tuning
+#' }
+#' }
+#' @export
+fpkan_tune <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve.df = c(0L, 3L),
+                       df = 4L, scale = c("hazard", "odds", "normal"), hidden = integer(0),
+                       folds = 5L, seed = 1L, ...) {
+  call <- match.call()
+  scale <- match.arg(scale)
+  dots <- list(...)
+  bad <- intersect(names(dots), c("validation", "warm_start", "smooth", "tve.df"))
+  if (length(bad)) stop(sprintf("`%s` cannot be set in fpkan_tune().", bad[1]), call. = FALSE)
+  args <- utils::modifyList(as.list(formals(fpkan))[c("grid", "k", "epochs", "batch_size", "lr",
+    "lambda", "mu1", "mu2", "grid_update", "grid_eps", "early_stopping", "patience",
+    "min_delta", "min_epochs", "noise_scale", "threads", "verbose")], dots)
+  args$lr_schedule <- if (is.null(dots$lr_schedule)) "none" else dots$lr_schedule
+  preps <- lapply(stats::setNames(as.list(tve.df), tve.df),
+                  function(v) fp_prepare(formula, data, df, v, seed))
+  n <- length(preps[[1]]$time)
+  status <- preps[[1]]$status
+  fold <- kan_with_seed(seed, {
+    f <- integer(n)
+    for (st in 0:1) {
+      ix <- which(status == st)
+      f[ix] <- sample(rep_len(seq_len(folds), length(ix)))
+    }
+    f
+  })
+  settings_for <- function(sm, epochs = args$epochs, early = args$early_stopping) {
+    fp_settings(epochs, args$batch_size, args$lr, args$lambda, args$mu1, args$mu2,
+                args$grid_update, args$grid_eps, early, args$patience, args$min_delta,
+                args$min_epochs, args$lr_schedule, seed, args$threads, args$verbose, sm)
+  }
+  cand <- expand.grid(smooth = smooth, tve.df = as.integer(tve.df))
+  cand$cv_deviance <- NA_real_
+  cand$epochs <- NA_integer_
+  for (r in seq_len(nrow(cand))) {
+    prep <- preps[[as.character(cand$tve.df[r])]]
+    st <- settings_for(cand$smooth[r])
+    loss <- numeric(folds); ep <- integer(folds)
+    for (f in seq_len(folds)) {
+      va <- which(fold == f)
+      res <- fp_train(prep, which(fold != f), va, scale, hidden, args$grid, args$k, st,
+                      TRUE, args$noise_scale, seed + f)
+      loss[f] <- res$val_loss * length(va)
+      ep[f] <- res$best_epoch
+    }
+    cand$cv_deviance[r] <- 2 * sum(loss) / n
+    cand$epochs[r] <- as.integer(stats::median(ep))
+  }
+  best <- which.min(cand$cv_deviance)
+  prep <- preps[[as.character(cand$tve.df[best])]]
+  ep <- cand$epochs[best]
+  all <- seq_len(n)
+  if (ep == 0L && !length(hidden)) {
+    lin <- fp_linear_start(prep$X, prep$Y, 4L + fp_scale_code(scale), 
+                           fp_start_head(prep$time, prep$status, prep$tb, scale),
+                           1L + prep$K, as.integer(args$grid[1]), as.integer(args$k), args$threads)
+    st <- settings_for(cand$smooth[best], epochs = 0L, early = FALSE)
+    res <- list(layers = list(lin$layer), head = lin$head, sizes = c(ncol(prep$X), 1L + prep$K),
+                task_code = 4L + fp_scale_code(scale), kept_start = TRUE,
+                history = data.frame(stage = integer(0), grid = integer(0), epoch = integer(0),
+                                     train_loss = numeric(0), val_loss = numeric(0)))
+  } else {
+    st <- settings_for(cand$smooth[best], epochs = max(1L, ep), early = FALSE)
+    st$min_epochs <- min(st$min_epochs, st$epochs)
+    res <- fp_train(prep, all, integer(0), scale, hidden, args$grid, args$k, st, TRUE,
+                    args$noise_scale, seed)
+  }
+  fp_object(prep, res, all, integer(0), scale, hidden, args$grid, args$k, st, TRUE, call,
+            tuning = cand)
 }
 
 # Link-scale predictor and its log-time derivative: n x length(times)
@@ -386,8 +597,12 @@ print.fpkan <- function(x, ...) {
   cat(sprintf("  splines: baseline df %d, grid %s (degree %d)\n", length(x$knots) - 1L,
               paste(x$grid, collapse = " -> "), x$k))
   cat(sprintf("  data:    %d rows, %d events\n", length(x$surv$time), sum(x$surv$status)))
+  if (x$settings$smooth > 0) cat(sprintf("  smooth:  %g\n", x$settings$smooth))
+  if (isTRUE(x$linear) && nrow(x$history)) cat("  fit:     kept the linear Royston-Parmar start (no epoch improved on it)\n")
   h <- x$history
-  if (all(is.na(h$val_loss))) {
+  if (!nrow(h)) {
+    cat("  fit:     linear Royston-Parmar (no training epochs kept)\n")
+  } else if (all(is.na(h$val_loss))) {
     cat(sprintf("  epochs:  %d, final train loss %.5g\n", nrow(h), h$train_loss[nrow(h)]))
   } else {
     b <- h[which.min(h$val_loss), ]
