@@ -7,3 +7,5 @@ bench/survival/results/*.rds
 bench/survival/results/*.log
 bench/fpkan/results/*.rds
 bench/fpkan/results/*.log
+/doc/
+/Meta/

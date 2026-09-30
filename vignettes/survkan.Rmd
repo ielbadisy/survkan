@@ -1,0 +1,150 @@
+---
+title: "Survival analysis with Kolmogorov-Arnold networks"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Survival analysis with Kolmogorov-Arnold networks}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6, fig.height = 4)
+```
+
+survkan fits two survival models built on Kolmogorov-Arnold networks
+(KANs): networks that place a learnable univariate B-spline function on
+every edge and sum the edges at each node.
+
+* `fpkan()`: the flexible parametric KAN (FP-KAN), a generalization of the
+  Royston-Parmar model in which every covariate effect can be nonlinear and
+  time-varying. Survival curves, hazards and effects over time come
+  directly from the model.
+* `coxkan()`: a Cox model with a KAN risk score, fitted by the partial
+  likelihood.
+
+## The FP-KAN model
+
+The Royston-Parmar model writes the log cumulative hazard as a restricted
+cubic spline of log time plus a linear predictor. FP-KAN replaces the
+linear predictor with the outputs of a KAN, $f_0, f_1, \dots, f_K$:
+
+$$
+\log H(t \mid x) = s_0(\log t) + f_0(x) + \sum_{k=1}^{K} f_k(x)\, s_k(\log t),
+$$
+
+where $s_0$ is the baseline spline of log time and $s_1, \dots, s_K$ are
+the splines of the time-varying part. $f_0$ carries the (possibly
+nonlinear) proportional effects and $f_1, \dots, f_K$ let them change
+over time. The same form is available on the log cumulative odds
+(`scale = "odds"`) and probit (`scale = "normal"`) scales. Without a hidden
+layer (the default) the network is additive,
+$\log H(t \mid x) = s_0(\log t) + \sum_j g_j(x_j, t)$, so each covariate
+has its own effect surface over value and time.
+
+The model is fitted by maximum likelihood, starting from the linear
+Royston-Parmar fit, with two penalties:
+
+* `smooth`: the squared second differences of every edge's spline
+  coefficients. Its null space is the linear edges, so a large value
+  returns the Royston-Parmar model. The default is one over the number of
+  events.
+* `tve.penalty`: a group penalty on each covariate's time-varying part,
+  which shrinks it toward a proportional effect so that noise covariates
+  do not pick up spurious time-varying effects. `tve.adaptive` makes it
+  adaptive, weighting each covariate by the inverse of its time-varying
+  effect in the linear fit.
+
+## A simulated example
+
+`x1` has a nonlinear proportional effect, `x2` a linear effect that
+changes over time, and `x3` is noise:
+$\log H(t \mid x) = (1.5 + 0.8\, x_2) \log(0.1\, t) + \sin(\pi x_1)$.
+
+```{r data}
+library(survkan)
+set.seed(1)
+n <- 800
+d <- data.frame(x1 = runif(n, -1, 1), x2 = runif(n, -1, 1), x3 = runif(n, -1, 1))
+k <- 1.5 + 0.8 * d$x2
+t_event <- exp((log(-log(runif(n))) - sin(pi * d$x1)) / k) / 0.1
+t_cens <- runif(n, 0, quantile(t_event, 0.9))
+d$time <- pmin(t_event, t_cens)
+d$status <- as.integer(t_event <= t_cens)
+```
+
+```{r fit}
+fit <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, tve.adaptive = 2)
+fit
+```
+
+Survival probabilities, cumulative hazards and hazards at any times:
+
+```{r predict}
+predict(fit, d[1:3, ], times = c(2, 5, 10))
+predict(fit, d[1:3, ], times = c(2, 5, 10), type = "hazard")
+```
+
+## Covariate effects
+
+`kaneffect()` returns the partial-dependence surface of a covariate over
+its value and time on the log cumulative hazard scale, relative to its
+median (for the additive network this is the model's own component
+$g_j$), or its average marginal effect over time,
+$\mathrm{AME}_j(t) = E[\partial \log H(t \mid x) / \partial x_j]$.
+
+```{r surface}
+s <- kaneffect(fit, "x1", times = 5)
+plot(s$value, s$effect, type = "l", xlab = "x1", ylab = "log cumulative hazard ratio")
+lines(s$value, sin(pi * s$value) - sin(pi * median(d$x1)), lty = 2)
+legend("topleft", c("FP-KAN", "truth"), lty = 1:2, bty = "n")
+```
+
+The effect of `x2` is $0.8 \log(0.1\, t)$ per unit (-1.29, -0.55 and 0 at
+t = 2, 5 and 10), so it fades over follow-up, while `x3` has no effect at
+any time:
+
+```{r ame}
+tt <- c(2, 5, 10)
+kaneffect(fit, "x2", times = tt, type = "ame")
+kaneffect(fit, "x3", times = tt, type = "ame")
+```
+
+## Confidence intervals
+
+`bootfpkan()` refits the model on bootstrap resamples, with the same
+settings and knots, and stores the replicates; `predict()` and
+`kaneffect()` then return pointwise percentile intervals. Use a few
+hundred replicates in practice (and `cores` to run them in parallel).
+
+```{r boot}
+fit <- bootfpkan(fit, B = 20)
+kaneffect(fit, "x2", times = tt, type = "ame", interval = "confidence")
+p <- predict(fit, d[1, ], times = tt, interval = "confidence")
+data.frame(time = tt, survival = p$fit[1, ], lower = p$lower[1, ], upper = p$upper[1, ])
+```
+
+## Tuning
+
+`tunefpkan()` chooses the smoothness penalty, the time-varying penalty and
+proportional versus time-varying effects by cross-validated
+log-likelihood. Because a large `smooth` gives back the Royston-Parmar
+model, the grid includes it, and the data decide how far to move from it.
+
+```{r tune, eval = FALSE}
+tuned <- tunefpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d,
+                   smooth = c(0.001, 0.01, 0.1, 1), tve.df = c(0, 2))
+tuned$tuning
+```
+
+## Cox KAN
+
+`coxkan()` fits a KAN risk score by the Breslow partial likelihood and
+predicts survival through the Breslow baseline hazard. Its edges can be
+plotted, pruned and matched to closed-form expressions.
+
+```{r cox}
+cfit <- coxkan(survival::Surv(time, status) ~ x1 + x2 + x3, d,
+               hidden = integer(0), epochs = 200)
+kanimportance(cfit)
+plot(cfit, layer = 1)
+```

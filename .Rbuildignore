@@ -3,3 +3,5 @@
 ^README\.Rmd$
 ^bench$
 ^cran-comments\.md$
+^doc$
+^Meta$
