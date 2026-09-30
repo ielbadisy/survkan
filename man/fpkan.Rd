@@ -12,6 +12,7 @@ fpkan(
   scale = c("hazard", "odds", "normal"),
   hidden = integer(0),
   smooth = 0,
+  tve.penalty = 0,
   warm_start = TRUE,
   grid = 5L,
   k = 3L,
@@ -58,6 +59,15 @@ samples.}
 differences of its spline coefficients plus its squared silu weight.
 Its null space is the linear edges, so a large \code{smooth} returns the
 Royston-Parmar model. Tune it with \code{\link[=tunefpkan]{tunefpkan()}}.}
+
+\item{tve.penalty}{Group penalty shrinking time-varying effects toward
+proportional ones: \eqn{\tau \sum_j \lVert \theta_j^{TVE} \rVert_2},
+the sum over the inputs of the last layer (the covariates, in the
+additive network) of the Euclidean norm of the parameters of their
+edges into the time-varying outputs. A whole covariate's time-varying
+part is shrunk at once and its proportional part is left alone, so
+noise covariates do not pick up spurious time-varying effects. \code{0}
+(default) disables it.}
 
 \item{warm_start}{If \code{TRUE}, the network starts at the linear
 Royston-Parmar fit (obtained on the same likelihood) instead of at a

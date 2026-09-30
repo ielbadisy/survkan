@@ -166,6 +166,14 @@ fp_km <- function(time, status) {
 #'   differences of its spline coefficients plus its squared silu weight.
 #'   Its null space is the linear edges, so a large `smooth` returns the
 #'   Royston-Parmar model. Tune it with [tunefpkan()].
+#' @param tve.penalty Group penalty shrinking time-varying effects toward
+#'   proportional ones: \eqn{\tau \sum_j \lVert \theta_j^{TVE} \rVert_2},
+#'   the sum over the inputs of the last layer (the covariates, in the
+#'   additive network) of the Euclidean norm of the parameters of their
+#'   edges into the time-varying outputs. A whole covariate's time-varying
+#'   part is shrunk at once and its proportional part is left alone, so
+#'   noise covariates do not pick up spurious time-varying effects. `0`
+#'   (default) disables it.
 #' @param warm_start If `TRUE`, the network starts at the linear
 #'   Royston-Parmar fit (obtained on the same likelihood) instead of at a
 #'   random initialization; the additive network then keeps that fit when no
@@ -192,7 +200,7 @@ fp_km <- function(time, status) {
 #' @export
 fpkan <- function(formula, data, df = 4L, tve.df = 3L,
                   scale = c("hazard", "odds", "normal"), hidden = integer(0),
-                  smooth = 0, warm_start = TRUE,
+                  smooth = 0, tve.penalty = 0, warm_start = TRUE,
                   grid = 5L, k = 3L, epochs = 500L, batch_size = 256L, lr = 0.01,
                   lambda = 0, mu1 = 1, mu2 = 1, grid_update = 10L, grid_eps = 1,
                   validation = 0.2, early_stopping = TRUE, patience = 30L,
@@ -205,7 +213,7 @@ fpkan <- function(formula, data, df = 4L, tve.df = 3L,
   prep <- fp_prepare(formula, data, df, tve.df, seed)
   settings <- fp_settings(epochs, batch_size, lr, lambda, mu1, mu2, grid_update, grid_eps,
                           early_stopping, patience, min_delta, min_epochs, lr_schedule,
-                          seed, threads, verbose, smooth)
+                          seed, threads, verbose, smooth, tve.penalty)
   n <- length(prep$time)
   val_idx <- integer(0)
   if (validation > 0) val_idx <- kan_with_seed(seed, sample.int(n, max(1L, floor(n * validation))))
@@ -252,21 +260,22 @@ fp_prepare <- function(formula, data, df, tve.df, seed) {
 
 fp_settings <- function(epochs, batch_size, lr, lambda, mu1, mu2, grid_update, grid_eps,
                         early_stopping, patience, min_delta, min_epochs, lr_schedule,
-                        seed, threads, verbose, smooth) {
+                        seed, threads, verbose, smooth, tve.penalty = 0) {
   if (is.null(min_epochs)) min_epochs <- min(20L, as.integer(epochs))
   if (smooth < 0) stop("`smooth` must be non-negative.", call. = FALSE)
+  if (tve.penalty < 0) stop("`tve.penalty` must be non-negative.", call. = FALSE)
   list(epochs = as.integer(epochs), batch_size = as.integer(batch_size), lr = lr,
        lambda = lambda, mu1 = mu1, mu2 = mu2, grid_update = as.integer(grid_update),
        grid_eps = grid_eps, early_stopping = early_stopping, patience = as.integer(patience),
        min_delta = min_delta, min_epochs = as.integer(min_epochs),
        lr_schedule = lr_schedule, seed = seed, threads = as.integer(threads),
-       verbose = verbose, smooth = smooth)
+       verbose = verbose, smooth = smooth, tve = tve.penalty)
 }
 
 # Linear Royston-Parmar fit on the network's own likelihood: one layer whose
 # edges are linear splines (coefficients theta * Greville abscissae, no silu
 # term), optimized over (head, theta) by BFGS. Returns that layer and head.
-fp_linear_start <- function(X, Y, task_code, head, nout, G, k, threads) {
+fp_linear_start <- function(X, Y, task_code, head, nout, G, k, threads, tve = 0) {
   lo <- min(X); hi <- max(X)
   if (hi - lo < 1e-8) hi <- lo + 1
   L <- kan_init_cpp(c(ncol(X), nout), G, k, 0, lo, hi, 1L)[[1]]
@@ -288,7 +297,7 @@ fp_linear_start <- function(X, Y, task_code, head, nout, G, k, threads) {
     if (!identical(memo$par, par)) {
       memo$par <- par
       memo$res <- kan_loss_grad_cpp(list(set_theta(par[-seq_len(p0)])), X, Y, task_code,
-                                    0, 1, 1, threads, par[seq_len(p0)])
+                                    0, 1, 1, threads, par[seq_len(p0)], tve = tve)
     }
     memo$res
   }
@@ -329,7 +338,8 @@ fp_train <- function(prep, tr_idx, val_idx, scale, hidden, grid, k, settings, wa
   layers <- kan_init_cpp(sizes, grid[1], as.integer(k), noise_scale, -2, 2, seed)
   layers[[length(layers)]]$wb[] <- 0
   if (warm_start) {
-    lin <- fp_linear_start(Xtr, Ytr, task_code, head, nout, grid[1], as.integer(k), settings$threads)
+    lin <- fp_linear_start(Xtr, Ytr, task_code, head, nout, grid[1], as.integer(k), settings$threads,
+                           if (is.null(settings$tve)) 0 else settings$tve)
     head <- lin$head
     if (!length(hidden)) layers <- list(lin$layer)
   }
@@ -394,6 +404,8 @@ fp_object <- function(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settin
 #' @param smooth Candidate smoothness penalties.
 #' @param tve.df Candidate time-varying degrees of freedom (`0` for
 #'   proportional effects).
+#' @param tve.penalty Candidate time-varying group penalties (see
+#'   [fpkan()]); only used with `tve.df > 0`.
 #' @param folds Number of cross-validation folds.
 #' @param ... Further arguments to [fpkan()] (training controls).
 #' @return A fitted `fpkan` object; its `tuning` element holds the
@@ -408,12 +420,12 @@ fp_object <- function(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settin
 #' }
 #' @export
 tunefpkan <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve.df = c(0L, 3L),
-                       df = 4L, scale = c("hazard", "odds", "normal"), hidden = integer(0),
+                       tve.penalty = 0, df = 4L, scale = c("hazard", "odds", "normal"), hidden = integer(0),
                        folds = 5L, seed = 1L, ...) {
   call <- match.call()
   scale <- match.arg(scale)
   dots <- list(...)
-  bad <- intersect(names(dots), c("validation", "warm_start", "smooth", "tve.df"))
+  bad <- intersect(names(dots), c("validation", "warm_start", "smooth", "tve.df", "tve.penalty"))
   if (length(bad)) stop(sprintf("`%s` cannot be set in tunefpkan().", bad[1]), call. = FALSE)
   args <- utils::modifyList(as.list(formals(fpkan))[c("grid", "k", "epochs", "batch_size", "lr",
     "lambda", "mu1", "mu2", "grid_update", "grid_eps", "early_stopping", "patience",
@@ -431,17 +443,19 @@ tunefpkan <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve
     }
     f
   })
-  settings_for <- function(sm, epochs = args$epochs, early = args$early_stopping) {
+  settings_for <- function(sm, tp, epochs = args$epochs, early = args$early_stopping) {
     fp_settings(epochs, args$batch_size, args$lr, args$lambda, args$mu1, args$mu2,
                 args$grid_update, args$grid_eps, early, args$patience, args$min_delta,
-                args$min_epochs, args$lr_schedule, seed, args$threads, args$verbose, sm)
+                args$min_epochs, args$lr_schedule, seed, args$threads, args$verbose, sm, tp)
   }
-  cand <- expand.grid(smooth = smooth, tve.df = as.integer(tve.df))
+  cand <- expand.grid(smooth = smooth, tve.penalty = tve.penalty, tve.df = as.integer(tve.df))
+  cand <- cand[cand$tve.df > 0L | cand$tve.penalty == min(tve.penalty), , drop = FALSE]
+  rownames(cand) <- NULL
   cand$cv_deviance <- NA_real_
   cand$epochs <- NA_integer_
   for (r in seq_len(nrow(cand))) {
     prep <- preps[[as.character(cand$tve.df[r])]]
-    st <- settings_for(cand$smooth[r])
+    st <- settings_for(cand$smooth[r], cand$tve.penalty[r])
     loss <- numeric(folds); ep <- integer(folds)
     for (f in seq_len(folds)) {
       va <- which(fold == f)
@@ -460,14 +474,15 @@ tunefpkan <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve
   if (ep == 0L && !length(hidden)) {
     lin <- fp_linear_start(prep$X, prep$Y, 4L + fp_scale_code(scale), 
                            fp_start_head(prep$time, prep$status, prep$tb, scale),
-                           1L + prep$K, as.integer(args$grid[1]), as.integer(args$k), args$threads)
-    st <- settings_for(cand$smooth[best], epochs = 0L, early = FALSE)
+                           1L + prep$K, as.integer(args$grid[1]), as.integer(args$k), args$threads,
+                           cand$tve.penalty[best])
+    st <- settings_for(cand$smooth[best], cand$tve.penalty[best], epochs = 0L, early = FALSE)
     res <- list(layers = list(lin$layer), head = lin$head, sizes = c(ncol(prep$X), 1L + prep$K),
                 task_code = 4L + fp_scale_code(scale), kept_start = TRUE,
                 history = data.frame(stage = integer(0), grid = integer(0), epoch = integer(0),
                                      train_loss = numeric(0), val_loss = numeric(0)))
   } else {
-    st <- settings_for(cand$smooth[best], epochs = max(1L, ep), early = FALSE)
+    st <- settings_for(cand$smooth[best], cand$tve.penalty[best], epochs = max(1L, ep), early = FALSE)
     st$min_epochs <- min(st$min_epochs, st$epochs)
     res <- fp_train(prep, all, integer(0), scale, hidden, args$grid, args$k, st, TRUE,
                     args$noise_scale, seed)
@@ -598,6 +613,7 @@ print.fpkan <- function(x, ...) {
               paste(x$grid, collapse = " -> "), x$k))
   cat(sprintf("  data:    %d rows, %d events\n", length(x$surv$time), sum(x$surv$status)))
   if (x$settings$smooth > 0) cat(sprintf("  smooth:  %g\n", x$settings$smooth))
+  if (isTRUE(x$settings$tve > 0)) cat(sprintf("  tve pen: %g\n", x$settings$tve))
   if (isTRUE(x$linear) && nrow(x$history)) cat("  fit:     kept the linear Royston-Parmar start (no epoch improved on it)\n")
   h <- x$history
   if (!nrow(h)) {

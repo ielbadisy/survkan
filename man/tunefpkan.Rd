@@ -9,6 +9,7 @@ tunefpkan(
   data,
   smooth = c(0, 0.001, 0.01, 0.1, 1, 10),
   tve.df = c(0L, 3L),
+  tve.penalty = 0,
   df = 4L,
   scale = c("hazard", "odds", "normal"),
   hidden = integer(0),
@@ -27,6 +28,9 @@ data and time-varying covariates, \code{Surv(start, stop, status) ~ .}.}
 
 \item{tve.df}{Candidate time-varying degrees of freedom (\code{0} for
 proportional effects).}
+
+\item{tve.penalty}{Candidate time-varying group penalties (see
+\code{\link[=fpkan]{fpkan()}}); only used with \code{tve.df > 0}.}
 
 \item{df}{Degrees of freedom of the baseline spline of log time.}
 

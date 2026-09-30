@@ -187,7 +187,8 @@ kan_run_training <- function(layers, Xtr, Ytr, Xva, Yva, task_code, settings, se
                 isTRUE(settings$early_stopping) && nrow(Xva) > 0L,
                 settings$patience, settings$min_delta, settings$min_epochs,
                 settings$lr_schedule, seed, settings$verbose, settings$threads, head,
-                if (is.null(settings$smooth)) 0 else settings$smooth)
+                if (is.null(settings$smooth)) 0 else settings$smooth,
+                if (is.null(settings$tve)) 0 else settings$tve)
 }
 
 # Recomputes quantities that depend on the fitted layers (baseline hazard).

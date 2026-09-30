@@ -163,3 +163,44 @@ test_that("tunefpkan cross-validates smoothness and proportionality", {
   expect_true(all(S > 0 & S < 1))
   expect_error(tunefpkan(survival::Surv(time, status) ~ x1, d, validation = 0.1), "cannot be set")
 })
+
+test_that("the time-varying group penalty gradient matches finite differences", {
+  d <- fp_sim(60)
+  X <- as.matrix(d[, c("x1", "x2")])
+  ev <- log(d$time[d$status == 1])
+  tb <- fp_time_basis(ev, fp_default_knots(ev, 3), fp_default_knots(ev, 2))
+  Y <- fp_design(d$time, d$status, rep(0, 60), rev(d$time), tb)
+  layers <- kan_init_cpp(c(2L, 2L, 3L), 4L, 3L, 0.3, -2, 2, 3L)
+  head <- fp_start_head(d$time, d$status, tb, "hazard")
+  f <- function(L) kan_loss_grad_cpp(L, X, Y, 4L, 0, 1, 1, 1L, head, tve = 0.2)
+  g <- f(layers)
+  expect_gt(g$reg, 0)
+  e <- 1e-6
+  for (l in 1:2) for (nm in c("coef", "wb", "ws")) for (i in unique(pmin(c(1L, 5L, 1e6L), length(layers[[l]][[nm]])))) {
+    Lp <- layers; Lm <- layers
+    Lp[[l]][[nm]][i] <- Lp[[l]][[nm]][i] + e; Lm[[l]][[nm]][i] <- Lm[[l]][[nm]][i] - e
+    expect_equal(g$grad[[l]][[nm]][i], (f(Lp)$loss - f(Lm)$loss) / (2 * e), tolerance = 1e-5)
+  }
+  # only the edges into the time-varying outputs (rows 2, 3 of the last layer)
+  expect_equal(unname(g$grad[[2]]$wb[1, ]),
+               unname(kan_loss_grad_cpp(layers, X, Y, 4L, 0, 1, 1, 1L, head)$grad[[2]]$wb[1, ]))
+  # the Cox task ignores it
+  cox <- kan_init_cpp(c(2L, 1L), 4L, 3L, 0.3, -2, 2, 3L)
+  expect_equal(kan_loss_grad_cpp(cox, X, cbind(d$time, d$status), 3L, 0, 1, 1, 1L,
+                                 tve = 5)$reg, 0)
+})
+
+test_that("the time-varying penalty removes spurious time-varying effects", {
+  skip_on_cran()
+  d <- fp_sim(800, seed = 4)
+  set.seed(4)
+  d$x3 <- runif(nrow(d), -1, 1)
+  tt <- exp(stats::quantile(log(d$time[d$status == 1]), c(0.05, 0.5, 0.95)))
+  spread <- function(fit, v) diff(range(kaneffect(fit, v, times = tt, type = "ame")$ame))
+  f0 <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, df = 3, tve.df = 2)
+  f1 <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, df = 3, tve.df = 2, tve.penalty = 0.05)
+  expect_lt(spread(f1, "x3"), 0.1)
+  expect_lt(spread(f1, "x3"), spread(f0, "x3"))
+  expect_gt(spread(f1, "x2"), 0.5)
+  expect_error(fpkan(survival::Surv(time, status) ~ x1, d, tve.penalty = -1), "non-negative")
+})
