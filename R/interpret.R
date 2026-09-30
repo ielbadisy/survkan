@@ -3,6 +3,7 @@ kan_node_names <- function(object, l) {
   if (l == 1L) return(object$blueprint$columns)
   if (l > length(object$layers)) {
     if (object$task == "multiclass") return(object$levels)
+    if (object$task == "fpsurv") return(c("f0", if (length(object$tve_knots)) paste0("tve", seq_len(length(object$tve_knots) - 1L))))
     return("output")
   }
   paste0("h", l - 1L, ".", seq_len(object$sizes[l]))
