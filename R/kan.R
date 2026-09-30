@@ -213,14 +213,15 @@ kan <- function(x = NULL, y = NULL, formula = NULL, data = NULL,
   kan_finalize(fit)
 }
 
-kan_run_training <- function(layers, Xtr, Ytr, Xva, Yva, task_code, settings, seed) {
+kan_run_training <- function(layers, Xtr, Ytr, Xva, Yva, task_code, settings, seed,
+                             head = numeric(0)) {
   kan_train_cpp(layers, Xtr, Ytr, Xva, Yva, task_code,
                 settings$epochs, settings$batch_size, settings$lr,
                 settings$lambda, settings$mu1, settings$mu2,
                 settings$grid_update, settings$grid_eps,
                 isTRUE(settings$early_stopping) && nrow(Xva) > 0L,
                 settings$patience, settings$min_delta, settings$min_epochs,
-                settings$lr_schedule, seed, settings$verbose, settings$threads)
+                settings$lr_schedule, seed, settings$verbose, settings$threads, head)
 }
 
 # Recomputes quantities that depend on the fitted layers (baseline hazard).
@@ -263,8 +264,9 @@ kan_continue <- function(object, epochs = 100L, grid = NULL, ...) {
   }
   stage <- max(object$history$stage) + 1L
   res <- kan_run_training(layers, tr$x, tr$y, tr$x_val, tr$y_val, object$task_code, settings,
-                          settings$seed + stage)
+                          settings$seed + stage, if (is.null(object$head)) numeric(0) else object$head)
   object$layers <- res$layers
+  if (!is.null(object$head)) object$head[] <- res$head
   object$history <- rbind(object$history, data.frame(
     stage = stage, grid = object$grid[length(object$grid)], epoch = seq_along(res$train_loss),
     train_loss = res$train_loss,

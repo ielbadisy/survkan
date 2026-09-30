@@ -35,7 +35,9 @@ using namespace arma;
 //
 // Task codes: 0 = regression (half MSE), 1 = binary (sigmoid + BCE),
 // 2 = multiclass (softmax + CE), 3 = survival (batch-wise Breslow Cox
-// partial likelihood on a single risk score).
+// partial likelihood on a single risk score), 4/5/6 = flexible parametric
+// (Royston-Parmar) survival on the hazard / odds / probit scale (see the
+// FP-KAN section below).
 
 static const int KMAX = 8;
 
@@ -428,6 +430,119 @@ static double cox_loss_and_grad(const vec &eta, const vec &time, const vec &even
   return loss;
 }
 
+// ---------------------------------------------------------------------------
+// FP-KAN: flexible parametric (Royston-Parmar) survival head.
+//
+// The network output O = (f0, f1, ..., fK) and a head vector gamma (p0
+// baseline coefficients) define, on the link scale g(S) (log cumulative
+// hazard, log odds or probit),
+//   eta(t, x) = B0(log t) gamma + f0(x) + sum_k fK_k(x) BK_k(log t),
+// with B0 = [1, restricted cubic splines of log t] and BK the restricted
+// cubic spline basis of the time-varying part (no intercept), exactly as in
+// the Royston-Parmar model: with linear edges this is rpsurv(..., tve = ).
+// d eta / d log t is analytic in the same bases. The log-likelihood of a row
+// with exit time t, event d and optional entry time t0 is
+//   d * [log(d eta / d log t) - log t + g(eta)] + log S(eta) - log S(eta0).
+// Positivity of d eta / d log t is enforced by a C1 log barrier on event
+// rows (log is continued linearly below FP_DETA_EPS) plus a quadratic
+// penalty on d eta / d log t at every exit time and at one monitor time per
+// row. Y rows (per sample): d, has_entry, log t, then the p0-column blocks
+// B0, dB0, B0(entry), dB0(monitor) and the K-column blocks BK, dBK,
+// BK(entry), dBK(monitor).
+
+static const double FP_DETA_EPS = 1e-3;
+static const double FP_MONO_PEN = 100.0;
+
+struct ScaleTerms {
+  double logS, dlogS_deta, g, gprime;
+};
+
+static inline double softplus(double eta) {
+  if (eta > 0) return eta + std::log1p(std::exp(-eta));
+  return std::log1p(std::exp(eta));
+}
+
+static inline ScaleTerms fp_scale_terms(double eta, int scale) {
+  ScaleTerms t;
+  if (scale == 0) {
+    double H = std::exp(eta);
+    t.logS = -H; t.dlogS_deta = -H; t.g = eta; t.gprime = 1.0;
+  } else if (scale == 1) {
+    double sp = softplus(eta), S = std::exp(-sp);
+    t.logS = -sp; t.dlogS_deta = -(1.0 - S); t.g = eta - sp; t.gprime = S;
+  } else {
+    double logS = R::pnorm(eta, 0.0, 1.0, 0, 1);
+    double logphi = R::dnorm(eta, 0.0, 1.0, 1);
+    double mills = std::exp(logphi - logS);
+    t.logS = logS; t.dlogS_deta = -mills; t.g = logphi - logS; t.gprime = -eta + mills;
+  }
+  return t;
+}
+
+static double fp_loss_and_grad(int scale, const mat &O, const mat &Y, const vec &head,
+                               mat &dO, vec *dhead) {
+  const uword N = O.n_cols, K = O.n_rows - 1, p0 = head.n_elem;
+  const uword oB0 = 3, odB0 = oB0 + p0, oB0e = odB0 + p0, odB0m = oB0e + p0;
+  const uword oBK = odB0m + p0, odBK = oBK + K, oBKe = odBK + K, odBKm = oBKe + K;
+  if (Y.n_rows != 3 + 4 * p0 + 4 * K) stop("FP-KAN design has the wrong number of rows.");
+  dO.zeros(O.n_rows, N);
+  vec dh(p0, fill::zeros);
+  const double invN = 1.0 / (double)N;
+  double loss = 0.0;
+  for (uword n = 0; n < N; ++n) {
+    const double *y = Y.colptr(n);
+    const double *o = O.colptr(n);
+    const double d = y[0];
+    const bool entry = y[1] > 0.0;
+    double eta = o[0], deta = 0.0, eta_e = o[0], deta_m = 0.0;
+    for (uword a = 0; a < p0; ++a) {
+      eta += y[oB0 + a] * head[a];
+      deta += y[odB0 + a] * head[a];
+      eta_e += y[oB0e + a] * head[a];
+      deta_m += y[odB0m + a] * head[a];
+    }
+    for (uword k = 0; k < K; ++k) {
+      eta += y[oBK + k] * o[k + 1];
+      deta += y[odBK + k] * o[k + 1];
+      eta_e += y[oBKe + k] * o[k + 1];
+      deta_m += y[odBKm + k] * o[k + 1];
+    }
+    ScaleTerms ts = fp_scale_terms(eta, scale);
+    double ll = ts.logS;
+    double g_eta = ts.dlogS_deta, g_deta = 0.0, g_eta_e = 0.0;
+    if (d > 0.0) {
+      double logdeta, dlog;
+      if (deta > FP_DETA_EPS) { logdeta = std::log(deta); dlog = 1.0 / deta; }
+      else { logdeta = std::log(FP_DETA_EPS) + (deta - FP_DETA_EPS) / FP_DETA_EPS; dlog = 1.0 / FP_DETA_EPS; }
+      ll += d * (logdeta - y[2] + ts.g);
+      g_eta += d * ts.gprime;
+      g_deta += d * dlog;
+    }
+    if (entry) {
+      ScaleTerms te = fp_scale_terms(eta_e, scale);
+      ll -= te.logS;
+      g_eta_e = -te.dlogS_deta;
+    }
+    // loss = -ll / N + penalties; convert log-likelihood slopes to loss slopes
+    loss -= ll * invN;
+    double L_eta = -g_eta * invN, L_deta = -g_deta * invN, L_eta_e = -g_eta_e * invN;
+    double L_deta_m = 0.0;
+    double v = FP_DETA_EPS - deta;
+    if (v > 0.0) { loss += FP_MONO_PEN * v * v * invN; L_deta -= 2.0 * FP_MONO_PEN * v * invN; }
+    v = FP_DETA_EPS - deta_m;
+    if (v > 0.0) { loss += FP_MONO_PEN * v * v * invN; L_deta_m = -2.0 * FP_MONO_PEN * v * invN; }
+    dO(0, n) = L_eta + L_eta_e;
+    for (uword k = 0; k < K; ++k)
+      dO(k + 1, n) = L_eta * y[oBK + k] + L_deta * y[odBK + k] + L_eta_e * y[oBKe + k] +
+                     L_deta_m * y[odBKm + k];
+    for (uword a = 0; a < p0; ++a)
+      dh[a] += L_eta * y[oB0 + a] + L_deta * y[odB0 + a] + L_eta_e * y[oB0e + a] +
+               L_deta_m * y[odB0m + a];
+  }
+  if (dhead) *dhead = dh;
+  return loss;
+}
+
 static double loss_and_grad(int task, const mat &O, const mat &Y, mat &dO) {
   const double N = (double)O.n_cols;
   if (task == 0) {
@@ -466,10 +581,18 @@ static double loss_and_grad(int task, const mat &O, const mat &Y, mat &dO) {
   return loss;
 }
 
+// Dispatch including the tasks with head parameters (FP-KAN).
+static double loss_and_grad_head(int task, const mat &O, const mat &Y, const vec &head,
+                                 mat &dO, vec *dhead) {
+  if (task >= 4) return fp_loss_and_grad(task - 4, O, Y, head, dO, dhead);
+  if (dhead) dhead->zeros(head.n_elem);
+  return loss_and_grad(task, O, Y, dO);
+}
+
 // Full loss (data + regularization) and gradients for one batch.
-static double batch_step(const std::vector<Layer> &net, const mat &X, const mat &Y,
-                         int task, double lam, double mu1, double mu2,
-                         std::vector<Grad> &grads, std::vector<Cache> &caches,
+static double batch_step(const std::vector<Layer> &net, const vec &head, const mat &X,
+                         const mat &Y, int task, double lam, double mu1, double mu2,
+                         std::vector<Grad> &grads, vec &dhead, std::vector<Cache> &caches,
                          int threads, double *reg_out) {
   const size_t L = net.size();
   mat A = X, Z;
@@ -478,7 +601,7 @@ static double batch_step(const std::vector<Layer> &net, const mat &X, const mat 
     A.swap(Z);
   }
   mat dO;
-  double loss = loss_and_grad(task, A, Y, dO);
+  double loss = loss_and_grad_head(task, A, Y, head, dO, &dhead);
   double reg = 0.0;
   mat dY = dO, dX;
   for (size_t l = L; l-- > 0;) {
@@ -595,14 +718,17 @@ static void net_regrid(std::vector<Layer> &net, const mat &X, int G, double grid
 
 struct AdamState {
   std::vector<Grad> m, v;
+  vec hm, hv;
   long t = 0;
-  void init(const std::vector<Layer> &net) {
+  void init(const std::vector<Layer> &net, uword n_head) {
     m.resize(net.size());
     v.resize(net.size());
     for (size_t l = 0; l < net.size(); ++l) {
       m[l].zeros_like(net[l]);
       v[l].zeros_like(net[l]);
     }
+    hm.zeros(n_head);
+    hv.zeros(n_head);
   }
 };
 
@@ -615,8 +741,8 @@ static inline void adam_block(double *p, const double *g, double *m, double *v, 
   }
 }
 
-static void adam_step(std::vector<Layer> &net, const std::vector<Grad> &grads, AdamState &st,
-                      double lr) {
+static void adam_step(std::vector<Layer> &net, const std::vector<Grad> &grads, vec &head,
+                      const vec &dhead, AdamState &st, double lr) {
   const double b1 = 0.9, b2 = 0.999, eps = 1e-8;
   st.t += 1;
   double lr_t = lr * std::sqrt(1.0 - std::pow(b2, (double)st.t)) / (1.0 - std::pow(b1, (double)st.t));
@@ -628,6 +754,8 @@ static void adam_step(std::vector<Layer> &net, const std::vector<Grad> &grads, A
     adam_block(L.ws.memptr(), g.ws.memptr(), st.m[l].ws.memptr(), st.v[l].ws.memptr(), L.ws.n_elem, lr_t, b1, b2, eps);
     adam_block(L.bias.memptr(), g.bias.memptr(), st.m[l].bias.memptr(), st.v[l].bias.memptr(), L.bias.n_elem, lr_t, b1, b2, eps);
   }
+  if (head.n_elem)
+    adam_block(head.memptr(), dhead.memptr(), st.hm.memptr(), st.hv.memptr(), head.n_elem, lr_t, b1, b2, eps);
 }
 
 // ---------------------------------------------------------------------------
@@ -760,17 +888,20 @@ List kan_bspline_cpp(const arma::vec &knots, int k, const arma::vec &x) {
 // Loss and gradients on one batch; used by the gradient-check tests.
 // [[Rcpp::export]]
 List kan_loss_grad_cpp(List layers, const arma::mat &X, const arma::mat &Y, int task,
-                       double lam, double mu1, double mu2, int threads) {
+                       double lam, double mu1, double mu2, int threads,
+                       Rcpp::NumericVector head = Rcpp::NumericVector::create()) {
   std::vector<Layer> net = layers_from_list(layers);
   std::vector<Grad> grads(net.size());
   std::vector<Cache> caches(net.size());
+  vec h = as<vec>(head), dh;
   double reg = 0.0;
-  double loss = batch_step(net, X.t(), Y.t(), task, lam, mu1, mu2, grads, caches, threads, &reg);
+  double loss = batch_step(net, h, X.t(), Y.t(), task, lam, mu1, mu2, grads, dh, caches, threads, &reg);
   List g(net.size());
   for (size_t l = 0; l < net.size(); ++l)
     g[l] = List::create(_["coef"] = grads[l].C, _["wb"] = grads[l].wb,
                         _["ws"] = grads[l].ws, _["bias"] = grads[l].bias);
-  return List::create(_["loss"] = loss, _["reg"] = reg, _["grad"] = g);
+  return List::create(_["loss"] = loss, _["reg"] = reg, _["grad"] = g,
+                      _["grad_head"] = NumericVector(dh.begin(), dh.end()));
 }
 
 // [[Rcpp::export]]
@@ -780,8 +911,10 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
                    double mu2, int grid_update, double grid_eps,
                    bool early_stopping, int patience, double min_delta,
                    int min_epochs, std::string lr_schedule, double seed,
-                   bool verbose, int threads) {
+                   bool verbose, int threads,
+                   Rcpp::NumericVector head = Rcpp::NumericVector::create()) {
   std::vector<Layer> net = layers_from_list(layers);
+  vec hd = as<vec>(head), dhead;
   const mat Xt = X.t(), Yt = Y.t();
   const mat Xvt = Xval.t(), Yvt = Yval.t();
   const bool has_val = Xval.n_rows > 0;
@@ -789,7 +922,7 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
   const int G = (int)net[0].nb() - net[0].k;
   Rng rng((uint64_t)seed + 7919ULL);
   AdamState adam;
-  adam.init(net);
+  adam.init(net, hd.n_elem);
   std::vector<Grad> grads(net.size());
   std::vector<Cache> caches(net.size());
   std::vector<uword> idx(N);
@@ -798,6 +931,7 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
 
   std::vector<double> hist_train, hist_val;
   std::vector<Layer> best = net;
+  vec best_head = hd;
   double best_val = arma::datum::inf;
   int best_epoch = 0, wait = 0, epochs_run = 0;
   // grid updates are spread over the first grid_update epochs
@@ -805,7 +939,7 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
     Rcpp::checkUserInterrupt();
     if (e < grid_update) {
       net_regrid(net, Xt, G, grid_eps, threads);
-      adam.init(net);
+      adam.init(net, hd.n_elem);
       adam.t = 0;
     }
     double lr_e = lr;
@@ -818,9 +952,10 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
       uvec bi(end - start);
       for (uword a = start; a < end; ++a) bi[a - start] = idx[a];
       mat Xb = Xt.cols(bi), Yb = Yt.cols(bi);
-      double loss = batch_step(net, Xb, Yb, task, lam, mu1, mu2, grads, caches, threads, nullptr);
+      double loss = batch_step(net, hd, Xb, Yb, task, lam, mu1, mu2, grads, dhead, caches,
+                               threads, nullptr);
       tot += loss * (double)(end - start);
-      adam_step(net, grads, adam, lr_e);
+      adam_step(net, grads, hd, dhead, adam, lr_e);
     }
     double train_loss = tot / (double)N;
     hist_train.push_back(train_loss);
@@ -828,11 +963,12 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
     double vloss = NA_REAL;
     if (has_val) {
       mat O = net_forward(net, Xvt, threads), dO;
-      vloss = loss_and_grad(task, O, Yvt, dO);
+      vloss = loss_and_grad_head(task, O, Yvt, hd, dO, nullptr);
       hist_val.push_back(vloss);
       if (vloss < best_val - min_delta) {
         best_val = vloss;
         best = net;
+        best_head = hd;
         best_epoch = e + 1;
         wait = 0;
       } else {
@@ -845,11 +981,12 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
     }
     if (has_val && early_stopping && e + 1 >= min_epochs && wait >= patience) break;
   }
-  if (has_val && early_stopping && best_epoch > 0) net = best;
+  if (has_val && early_stopping && best_epoch > 0) { net = best; hd = best_head; }
   else best_epoch = epochs_run;
   NumericVector hv(0);
   if (has_val) hv = wrap(hist_val);
   return List::create(_["layers"] = layers_to_list(net),
+                      _["head"] = NumericVector(hd.begin(), hd.end()),
                       _["train_loss"] = wrap(hist_train),
                       _["val_loss"] = hv,
                       _["best_epoch"] = best_epoch,

@@ -29,11 +29,11 @@ kan_bspline_cpp <- function(knots, k, x) {
     .Call(`_kan_kan_bspline_cpp`, knots, k, x)
 }
 
-kan_loss_grad_cpp <- function(layers, X, Y, task, lam, mu1, mu2, threads) {
-    .Call(`_kan_kan_loss_grad_cpp`, layers, X, Y, task, lam, mu1, mu2, threads)
+kan_loss_grad_cpp <- function(layers, X, Y, task, lam, mu1, mu2, threads, head = as.numeric( c())) {
+    .Call(`_kan_kan_loss_grad_cpp`, layers, X, Y, task, lam, mu1, mu2, threads, head)
 }
 
-kan_train_cpp <- function(layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads) {
-    .Call(`_kan_kan_train_cpp`, layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads)
+kan_train_cpp <- function(layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads, head = as.numeric( c())) {
+    .Call(`_kan_kan_train_cpp`, layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads, head)
 }
 
