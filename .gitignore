@@ -3,3 +3,5 @@
 src/*.o
 src/*.so
 src/*.dll
+bench/survival/results/*.rds
+bench/survival/results/*.log
