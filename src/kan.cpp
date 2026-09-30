@@ -589,11 +589,43 @@ static double loss_and_grad_head(int task, const mat &O, const mat &Y, const vec
   return loss_and_grad(task, O, Y, dO);
 }
 
+// Smoothness penalty shrinking every edge toward a linear function:
+// P = smooth * sum_edges [ sum_b (ws * D2 c)_b^2 + wb^2 ], where D2 takes
+// second differences of the spline coefficients along the basis index. On a
+// uniform grid the null space of D2 is the linear functions (B-splines
+// reproduce x exactly with Greville-abscissa coefficients), and wb carries
+// the nonlinear silu base term, so as smooth grows the network tends to a
+// linear predictor. The product ws * D2 c is penalized so the penalty
+// cannot be dodged by rescaling c against ws. Adds its gradient to G.
+static double smooth_value_grad(const Layer &L, double smooth, Grad &G) {
+  const uword nout = L.nout(), nin = L.nin(), nb = L.nb();
+  double pen = 0.0;
+  for (uword i = 0; i < nin; ++i) {
+    for (uword o = 0; o < nout; ++o) {
+      const double w = L.ws(o, i);
+      double ssq = 0.0;
+      for (uword b = 0; b + 2 < nb; ++b) {
+        const double d2 = L.C(o, b, i) - 2.0 * L.C(o, b + 1, i) + L.C(o, b + 2, i);
+        ssq += d2 * d2;
+        const double g = 2.0 * smooth * w * w * d2;
+        G.C(o, b, i) += g;
+        G.C(o, b + 1, i) -= 2.0 * g;
+        G.C(o, b + 2, i) += g;
+      }
+      const double wb = L.wb(o, i);
+      pen += w * w * ssq + wb * wb;
+      G.ws(o, i) += 2.0 * smooth * w * ssq;
+      G.wb(o, i) += 2.0 * smooth * wb;
+    }
+  }
+  return smooth * pen;
+}
+
 // Full loss (data + regularization) and gradients for one batch.
 static double batch_step(const std::vector<Layer> &net, const vec &head, const mat &X,
                          const mat &Y, int task, double lam, double mu1, double mu2,
                          std::vector<Grad> &grads, vec &dhead, std::vector<Cache> &caches,
-                         int threads, double *reg_out) {
+                         int threads, double *reg_out, double smooth = 0.0) {
   const size_t L = net.size();
   mat A = X, Z;
   for (size_t l = 0; l < L; ++l) {
@@ -612,6 +644,7 @@ static double batch_step(const std::vector<Layer> &net, const vec &head, const m
       reg += reg_value_grad(Aedge, lam, mu1, mu2, Gr);
     }
     layer_backward(net[l], caches[l], dY, Gr, grads[l], dX, l > 0, threads);
+    if (smooth > 0.0) reg += smooth_value_grad(net[l], smooth, grads[l]);
     if (l > 0) dY.swap(dX);
   }
   if (reg_out) *reg_out = reg;
@@ -889,13 +922,14 @@ List kan_bspline_cpp(const arma::vec &knots, int k, const arma::vec &x) {
 // [[Rcpp::export]]
 List kan_loss_grad_cpp(List layers, const arma::mat &X, const arma::mat &Y, int task,
                        double lam, double mu1, double mu2, int threads,
-                       Rcpp::NumericVector head = Rcpp::NumericVector::create()) {
+                       Rcpp::NumericVector head = Rcpp::NumericVector::create(),
+                       double smooth = 0.0) {
   std::vector<Layer> net = layers_from_list(layers);
   std::vector<Grad> grads(net.size());
   std::vector<Cache> caches(net.size());
   vec h = as<vec>(head), dh;
   double reg = 0.0;
-  double loss = batch_step(net, h, X.t(), Y.t(), task, lam, mu1, mu2, grads, dh, caches, threads, &reg);
+  double loss = batch_step(net, h, X.t(), Y.t(), task, lam, mu1, mu2, grads, dh, caches, threads, &reg, smooth);
   List g(net.size());
   for (size_t l = 0; l < net.size(); ++l)
     g[l] = List::create(_["coef"] = grads[l].C, _["wb"] = grads[l].wb,
@@ -912,7 +946,8 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
                    bool early_stopping, int patience, double min_delta,
                    int min_epochs, std::string lr_schedule, double seed,
                    bool verbose, int threads,
-                   Rcpp::NumericVector head = Rcpp::NumericVector::create()) {
+                   Rcpp::NumericVector head = Rcpp::NumericVector::create(),
+                   double smooth = 0.0) {
   std::vector<Layer> net = layers_from_list(layers);
   vec hd = as<vec>(head), dhead;
   const mat Xt = X.t(), Yt = Y.t();
@@ -953,7 +988,7 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
       for (uword a = start; a < end; ++a) bi[a - start] = idx[a];
       mat Xb = Xt.cols(bi), Yb = Yt.cols(bi);
       double loss = batch_step(net, hd, Xb, Yb, task, lam, mu1, mu2, grads, dhead, caches,
-                               threads, nullptr);
+                               threads, nullptr, smooth);
       tot += loss * (double)(end - start);
       adam_step(net, grads, hd, dhead, adam, lr_e);
     }

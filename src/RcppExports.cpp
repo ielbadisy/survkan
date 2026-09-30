@@ -108,8 +108,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // kan_loss_grad_cpp
-List kan_loss_grad_cpp(List layers, const arma::mat& X, const arma::mat& Y, int task, double lam, double mu1, double mu2, int threads, Rcpp::NumericVector head);
-RcppExport SEXP _kan_kan_loss_grad_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP YSEXP, SEXP taskSEXP, SEXP lamSEXP, SEXP mu1SEXP, SEXP mu2SEXP, SEXP threadsSEXP, SEXP headSEXP) {
+List kan_loss_grad_cpp(List layers, const arma::mat& X, const arma::mat& Y, int task, double lam, double mu1, double mu2, int threads, Rcpp::NumericVector head, double smooth);
+RcppExport SEXP _kan_kan_loss_grad_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP YSEXP, SEXP taskSEXP, SEXP lamSEXP, SEXP mu1SEXP, SEXP mu2SEXP, SEXP threadsSEXP, SEXP headSEXP, SEXP smoothSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -122,13 +122,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type mu2(mu2SEXP);
     Rcpp::traits::input_parameter< int >::type threads(threadsSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type head(headSEXP);
-    rcpp_result_gen = Rcpp::wrap(kan_loss_grad_cpp(layers, X, Y, task, lam, mu1, mu2, threads, head));
+    Rcpp::traits::input_parameter< double >::type smooth(smoothSEXP);
+    rcpp_result_gen = Rcpp::wrap(kan_loss_grad_cpp(layers, X, Y, task, lam, mu1, mu2, threads, head, smooth));
     return rcpp_result_gen;
 END_RCPP
 }
 // kan_train_cpp
-List kan_train_cpp(List layers, const arma::mat& X, const arma::mat& Y, const arma::mat& Xval, const arma::mat& Yval, int task, int epochs, int batch_size, double lr, double lam, double mu1, double mu2, int grid_update, double grid_eps, bool early_stopping, int patience, double min_delta, int min_epochs, std::string lr_schedule, double seed, bool verbose, int threads, Rcpp::NumericVector head);
-RcppExport SEXP _kan_kan_train_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP YSEXP, SEXP XvalSEXP, SEXP YvalSEXP, SEXP taskSEXP, SEXP epochsSEXP, SEXP batch_sizeSEXP, SEXP lrSEXP, SEXP lamSEXP, SEXP mu1SEXP, SEXP mu2SEXP, SEXP grid_updateSEXP, SEXP grid_epsSEXP, SEXP early_stoppingSEXP, SEXP patienceSEXP, SEXP min_deltaSEXP, SEXP min_epochsSEXP, SEXP lr_scheduleSEXP, SEXP seedSEXP, SEXP verboseSEXP, SEXP threadsSEXP, SEXP headSEXP) {
+List kan_train_cpp(List layers, const arma::mat& X, const arma::mat& Y, const arma::mat& Xval, const arma::mat& Yval, int task, int epochs, int batch_size, double lr, double lam, double mu1, double mu2, int grid_update, double grid_eps, bool early_stopping, int patience, double min_delta, int min_epochs, std::string lr_schedule, double seed, bool verbose, int threads, Rcpp::NumericVector head, double smooth);
+RcppExport SEXP _kan_kan_train_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP YSEXP, SEXP XvalSEXP, SEXP YvalSEXP, SEXP taskSEXP, SEXP epochsSEXP, SEXP batch_sizeSEXP, SEXP lrSEXP, SEXP lamSEXP, SEXP mu1SEXP, SEXP mu2SEXP, SEXP grid_updateSEXP, SEXP grid_epsSEXP, SEXP early_stoppingSEXP, SEXP patienceSEXP, SEXP min_deltaSEXP, SEXP min_epochsSEXP, SEXP lr_scheduleSEXP, SEXP seedSEXP, SEXP verboseSEXP, SEXP threadsSEXP, SEXP headSEXP, SEXP smoothSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -155,7 +156,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
     Rcpp::traits::input_parameter< int >::type threads(threadsSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type head(headSEXP);
-    rcpp_result_gen = Rcpp::wrap(kan_train_cpp(layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads, head));
+    Rcpp::traits::input_parameter< double >::type smooth(smoothSEXP);
+    rcpp_result_gen = Rcpp::wrap(kan_train_cpp(layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads, head, smooth));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -168,8 +170,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_kan_kan_activations_cpp", (DL_FUNC) &_kan_kan_activations_cpp, 3},
     {"_kan_kan_edge_values_cpp", (DL_FUNC) &_kan_kan_edge_values_cpp, 2},
     {"_kan_kan_bspline_cpp", (DL_FUNC) &_kan_kan_bspline_cpp, 3},
-    {"_kan_kan_loss_grad_cpp", (DL_FUNC) &_kan_kan_loss_grad_cpp, 9},
-    {"_kan_kan_train_cpp", (DL_FUNC) &_kan_kan_train_cpp, 23},
+    {"_kan_kan_loss_grad_cpp", (DL_FUNC) &_kan_kan_loss_grad_cpp, 10},
+    {"_kan_kan_train_cpp", (DL_FUNC) &_kan_kan_train_cpp, 24},
     {NULL, NULL, 0}
 };
 
