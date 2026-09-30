@@ -7,17 +7,21 @@ Description: Kolmogorov-Arnold networks (KANs), which place a learnable
     univariate B-spline function on every edge of the network and sum them
     at the nodes (Liu et al., 2024 <doi:10.48550/arXiv.2404.19756>), for
     right-censored and left-truncated survival data. The flexible parametric
-    FP-KAN model generalizes the Royston-Parmar model: a KAN models the log
-    cumulative hazard (or log cumulative odds, or probit of failure) so that
-    every covariate effect can be nonlinear and time-varying, and with
-    linear edges it reproduces the Royston-Parmar likelihood exactly. A Cox
-    KAN fits a nonlinear risk score by the partial likelihood. Includes
-    cross-validated smoothness tuning, average marginal effects over time,
-    plots of the learned edge functions, feature importance, node pruning
-    and symbolic formula suggestions. The engine is written natively in C++
-    via 'RcppArmadillo' with optional 'OpenMP' parallelism and exploits the
-    local support of B-splines, so the cost of a training step does not grow
-    with the grid size. No external deep learning framework is required.
+    KAN generalizes the Royston-Parmar model (Royston and Parmar, 2002
+    <doi:10.1002/sim.1203>): a KAN models the log cumulative hazard (or log
+    cumulative odds, or probit of failure) so that every covariate effect
+    can be nonlinear and time-varying, and with linear edges it reproduces
+    the Royston-Parmar likelihood exactly. A smoothness penalty shrinks the
+    edges toward linear ones and a (optionally adaptive) group penalty
+    shrinks time-varying effects toward proportional ones. A Cox KAN fits a
+    nonlinear risk score by the partial likelihood. Includes
+    cross-validated tuning, covariate effect surfaces and average marginal
+    effects over time, bootstrap confidence intervals, plots of the learned
+    edge functions, feature importance, node pruning and symbolic formula
+    suggestions. The engine is written natively in C++ via 'RcppArmadillo'
+    with optional 'OpenMP' parallelism and exploits the local support of
+    B-splines, so the cost of a training step does not grow with the grid
+    size. No external deep learning framework is required.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
