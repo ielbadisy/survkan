@@ -1,0 +1,417 @@
+\documentclass[AMA,STIX1COL]{WileyNJD-v5}
+
+\usepackage{booktabs,array,multirow,enumitem}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{xcolor}
+
+% Draft markers: \prov{} = provisional number from the pilot benchmark (bench v3,
+% 20 replications), to be replaced by the final ADEMP run; \todo{} = open item.
+\newcommand{\prov}[1]{\textcolor{blue}{#1}}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\silu}{\operatorname{silu}}
+\newcommand{\rcs}{\operatorname{rcs}}
+\newcommand{\AME}{\mathrm{AME}}
+
+\articletype{Research Article}
+\received{<day> <Month>, <year>}
+\revised{<day> <Month>, <year>}
+\accepted{<day> <Month>, <year>}
+\journal{Statistics in Medicine}
+\volume{00}
+\copyyear{2026}
+\startpage{1}
+\raggedbottom
+
+\begin{document}
+
+\title{Flexible parametric Kolmogorov-Arnold networks: generalizing the Royston-Parmar survival model}
+
+\author[1]{Imad El Badisy}
+
+\authormark{EL BADISY}
+\titlemark{Flexible parametric Kolmogorov-Arnold networks for survival data}
+
+\address[1]{\orgdiv{\todo{department}}, \orgname{\todo{institution}}, \orgaddress{\state{\todo{city}}, \country{\todo{country}}}}
+
+\corres{Imad El Badisy, \todo{full postal address}. \email{elbadisyimad@gmail.com}}
+
+\presentaddress{\todo{present address, if different}}
+
+\abstract[Abstract]{Flexible parametric survival models in the Royston-Parmar family model a transformed survival function as a spline in log time plus a linear covariate predictor. They give smooth survival and hazard functions from a full likelihood, but nonlinear and time-varying covariate effects must be specified by hand. Neural survival models relax these forms, yet most either keep proportional hazards or model the log hazard and approximate the cumulative hazard by numerical integration. We propose the flexible parametric Kolmogorov-Arnold network (FP-KAN), which replaces the linear predictor of the Royston-Parmar model by a Kolmogorov-Arnold network with $K+1$ outputs: one proportional output and $K$ outputs that multiply a restricted cubic spline basis of log time. The likelihood has a closed form, allows delayed entry, and is separable over rows, so mini-batch gradients are unbiased. With linear edges the model reduces exactly to the Royston-Parmar model with proportional or time-varying effects, a second-difference smoothness penalty shrinks each edge toward this linear model, and a group lasso shrinks the time-varying part of each covariate toward proportionality. Covariate effects are summarized by a time-indexed average marginal effect, which reduces to the Royston-Parmar time-varying coefficient in the linear case, with bootstrap percentile intervals. In simulations with nonlinear and time-varying effects, FP-KAN reduced the mean integrated squared error of predicted survival about tenfold relative to Cox and Royston-Parmar models, at a small cost when the true model is linear. We illustrate the method on breast cancer data. The method is implemented in the R package survkan.}
+
+\keywords{flexible parametric survival model, Kolmogorov-Arnold network, time-varying effects, nonlinear effects, group lasso, average marginal effect}
+
+\jnlcitation{\cname{\author{El Badisy I}}.
+\ctitle{Flexible parametric Kolmogorov-Arnold networks: generalizing the Royston-Parmar survival model.} \cjournal{Stat Med.} \cvol{2026;00:1--00}.}
+
+\maketitle
+
+\renewcommand\thefootnote{}
+\footnotetext{\textbf{Abbreviations:} AME, average marginal effect; FP-KAN, flexible parametric Kolmogorov-Arnold network; IBS, integrated Brier score; KAN, Kolmogorov-Arnold network; MISE, mean integrated squared error; PH, proportional hazards; RCS, restricted cubic spline; RP, Royston-Parmar; TVE, time-varying effect.}
+\renewcommand\thefootnote{\fnsymbol{footnote}}
+\setcounter{footnote}{1}
+
+%======================================================================
+\section{Introduction}\label{sec:intro}
+
+The Cox model\cite{cox1972} remains the default regression model for censored survival data. It leaves the baseline hazard unspecified and assumes that each covariate acts linearly and proportionally on the log hazard. Flexible parametric models of the Royston-Parmar (RP) type\cite{royston2002,lambert2009} keep this interpretability while modeling the baseline explicitly: a transformed survival function, most often the log cumulative hazard, is written as a restricted cubic spline (RCS) in log time plus a linear predictor. The full likelihood gives smooth survival, hazard and cumulative hazard functions, allows left truncation, and makes absolute risks and their contrasts directly available.\cite{royston2002,lambert2009,jackson2016} Non-proportional effects are handled by interacting chosen covariates with a second spline in log time. Nonlinear covariate effects can be added through splines of the covariates\cite{gray1992}, but in both cases the analyst must decide which covariates receive which extension, and the number of candidate specifications grows quickly with the number of covariates.
+
+Neural network survival models remove the need to specify the functional form. The first proposals replaced the linear predictor of the Cox model by a feed-forward network trained on the partial likelihood,\cite{faraggi1995,katzman2018} which keeps proportional hazards and a partial likelihood that does not separate over rows, so mini-batch training uses risk sets restricted to the batch or a sampling approximation.\cite{kvamme2019} Other approaches include time as an input to the network, which lifts proportionality but requires the cumulative hazard to be obtained by numerical integration or by case-base sampling.\cite{kvamme2019,islam2023cbnn} Effects estimated by such models are hard to summarize covariate by covariate.
+
+Kolmogorov-Arnold networks (KANs)\cite{liu2024kan} place a learnable univariate function, parameterized by B-splines, on every edge of the network and sum at the nodes. A KAN without hidden layers is an additive model in its inputs, similar to a neural additive model,\cite{agarwal2021} and each edge can be plotted, pruned, or matched to a closed-form expression. This makes KANs attractive for clinical prediction, where the shape of each effect matters. Several survival adaptations have appeared. CoxKAN\cite{knottenbelt2024} uses a KAN as the log partial hazard of a Cox model and therefore retains proportional hazards. SurvKAN\cite{mastroleo2026} and KAPLAN-HR\cite{logothetis2026} model the log hazard as a KAN of covariates and time, fit the full likelihood, and approximate the cumulative hazard by the trapezoidal rule. KAN-AFT\cite{kanaft2025} uses a KAN for the regression function of an accelerated failure time model with censoring-adjusted losses. None of these models nests the RP model, and none gives an explicit, per-covariate decomposition of time-varying effects with a mechanism to shrink them toward proportionality.
+
+We propose the flexible parametric Kolmogorov-Arnold network (FP-KAN). The idea is to keep the RP likelihood and its time basis, and to let a KAN produce the covariate terms. The network has $K+1$ outputs: the first enters the transformed survival function additively, as the linear predictor does in the RP model, and the others multiply the $K$ columns of an RCS basis of log time, as the time-varying coefficients do. Because the transformed survival function is modeled directly, the hazard follows analytically and the likelihood has a closed form, with no quadrature. The construction has four consequences, which we establish formally. First, when the network edges are linear the model is exactly the RP model with proportional or time-varying effects, so the method generalizes rather than replaces it. Second, a second-difference smoothness penalty on the edge coefficients has exactly the linear RP model as its null space, so the penalized fit shrinks toward the RP model, and training falls back to it when the data do not support departures. Third, a group lasso over the time-varying edges of each covariate shrinks that covariate toward proportionality. Fourth, the loss is a mean of row terms, so mini-batch gradients are unbiased for the full-data gradient. We summarize covariate effects by a time-indexed average marginal effect, $\AME_j(t)$, which reduces to the RP time-varying coefficient in the linear case, and we obtain pointwise intervals by the nonparametric bootstrap.
+
+Section~\ref{sec:methods} defines the model, the likelihood, the penalties, estimation and the estimands. Section~\ref{sec:sim} reports a simulation study designed with the ADEMP framework.\cite{morris2019} Section~\ref{sec:app} applies the method to breast cancer data, and Section~\ref{sec:disc} discusses limitations and extensions. Proofs are in Appendix~\ref{app:proofs}.
+
+%======================================================================
+\section{Methods}\label{sec:methods}
+
+\subsection{Data and the Royston-Parmar model}\label{sec:rp}
+
+We observe $n$ independent rows $(t_{0i},t_i,d_i,\bm x_i)$, where $t_i>0$ is the exit time, $d_i\in\{0,1\}$ the event indicator, $t_{0i}\in[0,t_i)$ an optional delayed-entry time, and $\bm x_i\in\R^p$ the covariates. Given $\bm x$, censoring and entry are assumed independent of the event time $T$. Write $S(t\mid\bm x)$, $H(t\mid\bm x)=-\log S(t\mid\bm x)$ and $h(t\mid\bm x)=\partial H/\partial t$ for the survival, cumulative hazard and hazard functions, and $s=\log t$. Numeric covariates are median-imputed and standardized with training means and standard deviations, and categorical covariates are one-hot encoded; the same blueprint is applied at prediction.
+
+Following Royston and Parmar,\cite{royston2002} the model is specified on a transformed scale $\eta=\ell\{S(t\mid\bm x)\}$, with the log cumulative hazard link $\ell(S)=\log(-\log S)$ (the default, giving proportional hazards when the covariate terms do not depend on time), the log cumulative odds link $\ell(S)=\log\{(1-S)/S\}$ (proportional odds), or the probit link $\ell(S)=\Phi^{-1}(1-S)$. The RP model with time-varying effects for a covariate set $\mathcal T$ is
+\begin{equation}\label{eq:rp}
+\eta(t,\bm x)=\gamma_0+\rcs_0(\log t)^{\top}\bm\gamma_1+\bm x^{\top}\bm\beta+\sum_{j\in\mathcal T}x_j\,\rcs_K(\log t)^{\top}\bm\delta_j,
+\end{equation}
+where $\rcs_0$ and $\rcs_K$ are RCS bases in log time with, respectively, $\texttt{df}$ and $K=\texttt{tve.df}$ degrees of freedom.\cite{royston2002,lambert2009} Boundary knots are placed at the extreme event log-times and interior knots at their centiles. We use $\texttt{df}=3$ and $\texttt{tve.df}=2$ by default. As in \texttt{rstpm2}, the bases are orthonormalized at the event times by a QR decomposition, which leaves their span unchanged (Lemma~\ref{lem:span}) but is necessary for stable first-order optimization. We denote the orthonormalized bases by $\bm B_0(s)$ (including the intercept) and $\bm B_K(s)=(B_{K,1}(s),\dots,B_{K,K}(s))$.
+
+\subsection{Kolmogorov-Arnold networks}\label{sec:kan}
+
+A KAN edge is a univariate function\cite{liu2024kan}
+\begin{equation}\label{eq:edge}
+\phi(x)=w_b\,\silu(x)+w_s\sum_{b=1}^{G+k}c_b B_b(x),\qquad \silu(x)=x/(1+e^{-x}),
+\end{equation}
+where $B_1,\dots,B_{G+k}$ are B-splines of degree $k$ (default 3) on a grid of $G$ intervals (default 5) extended by $k$ knots on each side, $\bm c$ are spline coefficients, and $w_b,w_s$ are base and spline weights. A KAN layer maps $\bm u\in\R^{n_{\rm in}}$ to $v_o=\beta_o+\sum_i\phi_{o,i}(u_i)$, $o=1,\dots,n_{\rm out}$, with one edge per input-output pair and a node bias $\beta_o$. A network is a composition of layers. With one layer the network is additive in its inputs; hidden layers create interactions. The architecture is motivated by the Kolmogorov-Arnold representation theorem, whose exact inner and outer functions can be very rough, so the theorem motivates the architecture rather than guaranteeing smooth approximation.\cite{schmidthieber2021}
+
+Two properties of the B-spline basis are used below. On the grid range the basis is a partition of unity, and by Marsden's identity it reproduces linear functions: $\sum_b\xi_bB_b(x)=x$, where $\xi_b$ is the Greville abscissa of $B_b$. Hence an edge with $w_b=0$ and $\bm c=\theta\bm\xi$ is the linear function $\theta x$.
+
+\subsection{The FP-KAN model}\label{sec:model}
+
+Let $\bm f=(f_0,f_1,\dots,f_K):\R^p\to\R^{K+1}$ be a KAN with $K+1$ outputs. The FP-KAN predictor is
+\begin{equation}\label{eq:eta}
+\eta(t,\bm x)=\bm B_0(\log t)^{\top}\bm\gamma+f_0(\bm x)+\sum_{k=1}^{K}f_k(\bm x)\,B_{K,k}(\log t),
+\end{equation}
+with $S(t\mid\bm x)=\ell^{-1}\{\eta(t,\bm x)\}$ and baseline coefficients $\bm\gamma$. The output $f_0$ is the proportional part and $f_1,\dots,f_K$ the time-varying part; with $K=0$ the model is proportional on the chosen scale. Figure~\ref{fig:schematic} shows the structure. The derivative with respect to log time is available in closed form,
+\begin{equation}\label{eq:deta}
+\eta'(t,\bm x)=\frac{\partial\eta}{\partial\log t}=\bm B_0'(\log t)^{\top}\bm\gamma+\sum_{k=1}^{K}f_k(\bm x)\,B_{K,k}'(\log t),
+\end{equation}
+and so is the hazard. Writing $g(\eta)=\log\{-\partial\log S(\eta)/\partial\eta\}$, so that $g(\eta)=\eta$ on the log cumulative hazard scale,
+\begin{equation}\label{eq:hazard}
+h(t\mid\bm x)=\frac{\eta'(t,\bm x)}{t}\exp\{g(\eta(t,\bm x))\}.
+\end{equation}
+
+With one layer, $f_k(\bm x)=\beta_k+\sum_j\phi_{k,j}(x_j)$, and the predictor becomes
+\begin{equation}\label{eq:additive}
+\eta(t,\bm x)=s_0(\log t)+\sum_{j=1}^{p}g_j(x_j,t),\qquad g_j(x_j,t)=\phi_{0,j}(x_j)+\sum_{k=1}^{K}\phi_{k,j}(x_j)\,B_{K,k}(\log t),
+\end{equation}
+where $s_0$ collects the baseline and the output biases. Each covariate contributes a surface $g_j(x_j,t)$ of rank at most $K+1$. For fixed $x_j$ it is a smooth varying coefficient in time;\cite{hastie1993} for fixed $t$ it is a nonlinear effect as in a generalized additive model. The additive FP-KAN is therefore a nonlinear, time-varying additive model on the transformed survival scale, and covariates interact only through hidden layers. The decomposition is identified up to constants shifted between $s_0$ and the $\phi_{0,j}$; the estimands of Section~\ref{sec:estimands} are contrasts and are unaffected.
+
+\subsection{Nesting of the Royston-Parmar model}\label{sec:nesting}
+
+\begin{proposition}[Exact nesting]\label{prop:nesting}
+Consider an FP-KAN with one layer and linear edges, $w_b=0$ and $\bm c_{k,j}=\theta_{k,j}\bm\xi$, with zero biases $\beta_k=0$ on the time-varying outputs $k\ge1$. Then (i) with $K=0$ the set of predictors \eqref{eq:eta} equals the proportional RP model \eqref{eq:rp} with $\mathcal T=\emptyset$; (ii) with $K\ge1$ it equals the RP model with all covariates time-varying, with the same knots and degrees of freedom, and the map $\bm\theta_{\cdot j}\mapsto\bm\delta_j$ is one to one; (iii) the two likelihoods coincide, and so do their maximizers.
+\end{proposition}
+
+The proof (Appendix~\ref{app:proofs}) uses Marsden's identity and the fact that the orthonormalization of the time basis is an invertible linear map. The statement holds on the grid range of each edge, which the linear warm start (Section~\ref{sec:est}) sets to the range of the training inputs. We verified it numerically: with RP coefficients from the \texttt{rpsurv} package plugged into linear edges, the FP-KAN log-likelihood equals the RP log-likelihood to within $10^{-8}$ on all three link scales. When the output biases $\beta_k$ are free, the model also contains the time-only terms $\sum_k\beta_kB_{K,k}(\log t)$ and is a slight enlargement of the RP model, which it still contains.
+
+\subsection{Likelihood}\label{sec:lik}
+
+With $\eta_i=\eta(t_i,\bm x_i)$, $\eta_i'=\eta'(t_i,\bm x_i)$ and $\eta_{0i}=\eta(t_{0i},\bm x_i)$, the log-likelihood contribution of row $i$ is
+\begin{equation}\label{eq:loglik}
+\ell_i=d_i\big\{\log\eta_i'-\log t_i+g(\eta_i)\big\}+\log S(\eta_i)-\mathbb 1\{t_{0i}>0\}\log S(\eta_{0i}).
+\end{equation}
+No numerical integration is needed, because $S$ is modeled directly and the hazard follows from $\eta'$. This is the main computational difference from KAN models of the log hazard, where $H(t\mid\bm x)=\int_0^th(u\mid\bm x)\,du$ must be approximated.\cite{mastroleo2026,logothetis2026}
+
+\paragraph{Monotonicity.} The model defines a proper survival function only if $\eta'(t,\bm x)>0$. As in the linear RP model, positivity is enforced where the data are rather than globally. The logarithm in \eqref{eq:loglik} is replaced by a $C^1$ barrier that equals $\log u$ for $u>\varepsilon$ and continues linearly below $\varepsilon=10^{-3}$, and the quadratic penalty $R_i=\rho\{(\varepsilon-\eta_i')_+^2+(\varepsilon-\eta'(\tilde t_i,\bm x_i))_+^2\}$, $\rho=100$, is added at the exit time and at one monitor time $\tilde t_i$ per row, drawn once from the observed event times. In all fits reported below the penalty was zero at convergence \todo{confirm from final runs}.
+
+\paragraph{Separability.} The data loss is $\mathcal L_{\rm data}=n^{-1}\sum_i\{-\tilde\ell_i+R_i\}$, where $\tilde\ell_i$ uses the barrier.
+
+\begin{proposition}[Unbiased mini-batch gradients]\label{prop:minibatch}
+For a batch $\mathcal B$ of size $m$ drawn uniformly without replacement, $\E\big[m^{-1}\sum_{i\in\mathcal B}\nabla\{-\tilde\ell_i+R_i\}\big]=\nabla\mathcal L_{\rm data}$.
+\end{proposition}
+
+The Cox partial likelihood does not have this property, because each event term involves its whole risk set; batch-wise partial likelihoods, used by CoxKAN\cite{knottenbelt2024} and common deep Cox implementations,\cite{katzman2018} are approximations of the full-data objective.\cite{kvamme2019}
+
+\subsection{Penalties}\label{sec:pen}
+
+The penalized objective is
+\begin{equation}\label{eq:objective}
+\mathcal L=\mathcal L_{\rm data}+\lambda_s P_s+P_{\rm tve}.
+\end{equation}
+
+\paragraph{Smoothness toward the RP model.} With $(\Delta^2\bm c)_b=c_b-2c_{b+1}+c_{b+2}$, the P-spline penalty\cite{eilers1996}
+\begin{equation}\label{eq:psmooth}
+P_s=\sum_{\text{edges}}\big\{w_s^2\|\Delta^2\bm c\|^2+w_b^2\big\}
+\end{equation}
+penalizes the product $w_s\Delta^2\bm c$, so it cannot be avoided by rescaling, and shrinks the nonlinear base term. The default is $\lambda_s=1/D$, with $D$ the number of training events, so that the penalty weakens as information grows.
+
+\begin{proposition}[Null space]\label{prop:nullspace}
+On a uniform grid, $P_s=0$ for an edge if and only if the edge is linear on its grid range. For a one-layer network the null space of $P_s$ is therefore exactly the linear RP model of Proposition~\ref{prop:nesting}, and as $\lambda_s\to\infty$ the penalized fit tends to the RP maximum likelihood fit.
+\end{proposition}
+
+A uniform grid is the default for this reason; with a quantile grid the null space would contain piecewise linear edges.
+
+\paragraph{Shrinkage toward proportionality.} In the last layer, the edges from input $j$ into outputs $k=1,\dots,K$ form the time-varying part of that input. With $e_{k,j}=w_{s,k,j}^2\|\bm c_{k,j}\|^2+w_{b,k,j}^2$, we use the group lasso\cite{yuan2006}
+\begin{equation}\label{eq:ptve}
+P_{\rm tve}=\sum_{j=1}^{p}\tau_j\Big(\sum_{k=1}^{K}e_{k,j}+10^{-8}\Big)^{1/2},
+\end{equation}
+which shrinks the whole time-varying part of a covariate at once and leaves its proportional part unpenalized. Under the linear parameterization, $P_{\rm tve}$ equals $\|\bm\xi\|\sum_j\tau_j\|\bm\theta_{\cdot j}\|_2$, the group lasso on the RP time-varying coefficients (Appendix~\ref{app:proofs}). The default is $\tau_j=\tau=0.03$. Adaptive weights\cite{wang2008,zou2006} $\tau_j=\tau/\max(\|\tilde{\bm c}_{\cdot j}\|,10^{-3})^{\nu}$, computed from the unpenalized linear RP fit, penalize more heavily covariates whose pilot time-varying effect is small; $\nu=0$ gives the plain group lasso. The optimizers are not proximal and the penalty is smoothed at zero, so groups are shrunk to near zero rather than exactly zero, and proportionality is read from the size of the estimated time-varying effect.
+
+\subsection{Estimation}\label{sec:est}
+
+The baseline is initialized by least squares of $\ell\{\hat S_{\rm KM}(t)\}$ on $\log t$. By default, a one-layer network with linear edges is then fitted on the data loss plus $P_{\rm tve}$ by BFGS; by Proposition~\ref{prop:nesting} this is the (group-penalized) RP fit, which serves as the starting network. The objective \eqref{eq:objective} is then minimized by Adam\cite{kingma2014} over mini-batches (256 rows, learning rate 0.01, at most 500 epochs) with exact analytic gradients. During the first 10 epochs the grid of each input is re-placed over the current range of that input and every outgoing spline is refitted by least squares, as in the original KAN.\cite{liu2024kan} A random 20\% of the rows is held out for early stopping on the validation data loss (patience 30 epochs), and the best epoch is restored. If no epoch improves on the validation loss of the warm start, the linear RP fit is returned, so FP-KAN falls back to the RP model when the data do not support departures from it.
+
+Hyperparameters $(\lambda_s,\texttt{tve.df},\tau)$ can be selected by $V$-fold cross-validated deviance, $\mathrm{CVD}=2n^{-1}\sum_v|\mathcal V_v|\,\mathcal L_{\rm data}(\hat{\bm\vartheta}_{-v};\mathcal V_v)$, with folds stratified on the event indicator; the selected candidate is refitted on all rows for the median best epoch across folds. All results in this paper use the defaults, without tuning, to show the behavior a user obtains out of the box.
+
+\subsection{Estimands and inference}\label{sec:estimands}
+
+For a numeric covariate $x_j$ we define the time-varying average marginal effect on the link scale,
+\begin{equation}\label{eq:ame}
+\AME_j(t)=\frac1n\sum_{i=1}^{n}\frac{\partial\eta(t,\bm x_i)}{\partial x_{ij}},
+\end{equation}
+computed by central differences ($h=10^{-3}$) on the standardized scale and rescaled to the original units. On the log cumulative hazard scale, $\AME_j(t)$ is the average log cumulative hazard ratio per unit of $x_j$ at time $t$.
+
+\begin{proposition}[Reduction to the RP coefficient]\label{prop:ame}
+In the additive model, $\AME_j(t)=n^{-1}\sum_i\{\phi_{0,j}'(x_{ij})+\sum_k\phi_{k,j}'(x_{ij})B_{K,k}(\log t)\}$. Under the linear parameterization it equals $\theta_{0,j}+\sum_k\theta_{k,j}B_{K,k}(\log t)$, the time-varying coefficient $\beta_j(t)$ of the RP model; with $K=0$ it is a constant log cumulative hazard ratio, which on the hazard scale is the log hazard ratio.
+\end{proposition}
+
+With time-varying effects the log hazard ratio differs from the log cumulative hazard ratio by $\log\{\eta'(t,\bm x)/\eta'(t,\bm x^\ast)\}$; hazard contrasts are available directly from \eqref{eq:hazard}.\cite{lambert2009} For shape, we report the partial-dependence surface $\Delta_j(v,t)=\bar\eta_j(v,t)-\bar\eta_j(v_0,t)$, where $\bar\eta_j(v,t)$ averages $\eta$ over the sample with $x_j$ set to $v$ and $v_0$ is the training median. In the additive model $\Delta_j(v,t)=g_j(v,t)-g_j(v_0,t)$ exactly.
+
+Pointwise intervals for any functional of the fit (survival curves, hazards, $\AME_j(t)$, $\Delta_j(v,t)$) are bootstrap percentile intervals:\cite{efron1979} rows are resampled with replacement $B=200$ times, and FP-KAN is refitted on each resample with the same knots, time bases, preprocessing and settings, using the out-of-bag rows for early stopping. The intervals are conditional on the knots and tuning parameters and describe the sampling variability of a penalized estimator, so they are centered on a regularized target; their coverage of the true effect is evaluated in Section~\ref{sec:sim}.
+
+\subsection{Relation to other KAN survival models}\label{sec:related}
+
+Table~\ref{tab:related} compares FP-KAN with published KAN survival models. Models of the log hazard with time as a network input allow any interaction between time and covariates, whereas FP-KAN restricts each covariate's time-varying part to rank $K+1$. In exchange, FP-KAN has a closed-form likelihood, nests the RP model exactly, shrinks toward it, and gives a per-covariate decomposition of time-varying effects that can be shrunk toward proportionality.
+
+\subsection{Software}\label{sec:software}
+
+FP-KAN is implemented in the R package \texttt{survkan} (function \texttt{fpkan()}), with a C++ engine using sparse local-support B-spline kernels and OpenMP parallelism. The package also provides \texttt{coxkan()}, an R implementation of CoxKAN,\cite{knottenbelt2024} \texttt{tunefpkan()} for cross-validated tuning, \texttt{bootfpkan()} for bootstrap intervals, and \texttt{kaneffect()} for $\AME_j(t)$ and partial-dependence surfaces. Gradients are verified against finite differences in the package tests. \todo{CRAN/Zenodo DOI for survkan and for the paper scripts.}
+
+%======================================================================
+\section{Simulation study}\label{sec:sim}
+
+The design follows the ADEMP structure.\cite{morris2019}
+
+\paragraph{Aims.} To assess (1) the accuracy of predicted survival from FP-KAN compared with Cox, RP and CoxKAN models when covariate effects are linear, nonlinear, time-varying or interacting; (2) the cost of FP-KAN's flexibility when the RP model is correct; (3) bias and coverage of $\AME_j(t)$ with bootstrap intervals; and (4) the ability of the group lasso to separate time-varying from proportional covariates.
+
+\paragraph{Data-generating mechanisms.} Covariates $x_1,\dots,x_6$ are independent $U(-1,1)$; $x_4,x_5,x_6$ are noise. Event times are drawn by inversion\cite{bender2005} from
+\[
+\log H(t\mid\bm x)=(1.5+c\,x_2)\log(0.1\,t)+g(\bm x),
+\]
+so $x_2$ has a time-varying effect when $c\neq0$. Five scenarios are considered:
+\begin{itemize}[leftmargin=*,itemsep=0pt]
+\item \emph{ph\_linear}: $c=0$, $g=0.8x_1-0.6x_2+0.4x_3$ (the proportional RP model is correct);
+\item \emph{tve\_linear}: $c=0.8$, $g=0.8x_1+0.4x_3$ (the RP model with a time-varying effect of $x_2$ is correct);
+\item \emph{nle\_ph}: $c=0$, $g=\sin(\pi x_1)+1.5x_2^2+0.4x_3$;
+\item \emph{nle\_tve}: $c=0.8$, $g=\sin(\pi x_1)+1.5x_3^2$;
+\item \emph{inter\_tve}: $c=0.8$, $g=x_1+1.5x_1x_3$ (an interaction, which an additive model cannot represent).
+\end{itemize}
+Censoring times are $U(0,q_{0.9})$, with $q_{0.9}$ the 90th percentile of the simulated event times, giving 40\% to 44\% censoring. Training sizes are $n=500$ and $n=2000$; each replication is evaluated on an independent test set of 1000 rows.
+
+\paragraph{Estimands.} The conditional survival function $S(t\mid\bm x)$ on a grid of evaluation times spanning the test follow-up; $\AME_j(t)$, whose true value is available in closed form (for example $\AME_2(t)=0.8\log(0.1t)$ plus the average derivative of $g$ in $x_2$ for the time-varying scenarios); and, for aim (4), the range of $\AME_j(t)$ over $t$ for each covariate, which is zero for proportional covariates.
+
+\paragraph{Methods.} Cox model with linear terms; proportional RP model (\texttt{rp\_ph}, $\texttt{df}=3$); RP model with all covariates time-varying (\texttt{rp\_tve}, $\texttt{tve.df}=2$), both fitted with \texttt{rpsurv}; the corresponding RP models with each covariate entered as a restricted cubic spline (four knots at the 5th, 35th, 65th and 95th percentiles, two nonlinear terms per covariate), proportional (\texttt{rp\_rcs}) and with a time-varying linear term for every covariate (\texttt{rp\_rcs\_tve}), which are the strongest non-neural additive competitors and require the analyst to choose the spline basis; CoxKAN (\texttt{coxkan()}, one hidden layer of width 5); and three FP-KAN variants at package defaults: additive with plain group lasso (\texttt{fpkan}), additive with adaptive group lasso $\nu=2$ (\texttt{fpkan\_ad2}), and one hidden layer of width 5 (\texttt{fpkan\_h5}). No method is tuned.
+
+\paragraph{Performance measures.} For predicted survival: the MISE against the true $S(t\mid\bm x)$ averaged over test rows and evaluation times; Harrell's concordance index\cite{harrell1996} at the median evaluation time; and the integrated Brier score (IBS) with inverse probability of censoring weights.\cite{graf1999,gerds2006} For $\AME_j(t)$: bias and empirical standard error at selected times, and coverage of 95\% bootstrap percentile intervals. For aim (4): the proportion of replications in which the estimated time-varying range of each covariate exceeds a threshold \todo{define threshold}. Monte Carlo standard errors are reported for all measures.\cite{morris2019} \todo{set $n_{\rm sim}$ from the MCSE target, e.g.\ $n_{\rm sim}=500$ gives MCSE of coverage at most 1\% for true coverage 95\%; the bootstrap arm may use fewer.} Simulations are run with the \texttt{mcstatsim} package; scripts are in the Supporting Information.
+
+\subsection{Results}\label{sec:simres}
+
+\todo{All numbers in this subsection and in Table~\ref{tab:sim} are from the pilot benchmark (20 replications, prediction measures only) and must be replaced by the final ADEMP run.}
+
+Table~\ref{tab:sim} reports prediction performance. When effects were nonlinear, FP-KAN had the lowest MISE in every setting. At $n=2000$ the additive FP-KAN reduced MISE from \prov{0.022} (Cox and \texttt{rp\_ph}) to \prov{0.0014} in \emph{nle\_ph}, and from \prov{0.022} (\texttt{rp\_tve}) to \prov{0.0016} in \emph{nle\_tve}, reductions by factors of about 15. Concordance increased from \prov{0.65} to \prov{0.71--0.72}. CoxKAN also captured the nonlinear shapes (MISE \prov{0.0037} in \emph{nle\_ph}) but, being proportional, lost ground when $x_2$ had a time-varying effect (\prov{0.0067} in \emph{nle\_tve}). In \emph{inter\_tve} the additive FP-KAN cannot represent the interaction and performed like \texttt{rp\_tve} (MISE \prov{0.013} versus \prov{0.012}), whereas one hidden layer reduced MISE to \prov{0.0042}, the best of all methods.
+
+When the RP model was correct, FP-KAN paid a modest price for its flexibility. In \emph{ph\_linear} at $n=2000$ its MISE was \prov{0.0012} versus \prov{0.0005} for \texttt{rp\_ph}, with near-identical concordance (\prov{0.663} versus \prov{0.665}) and IBS (\prov{0.179} versus \prov{0.178}). In \emph{tve\_linear} the gap to the correct \texttt{rp\_tve} model was similar (\prov{0.0014} versus \prov{0.0006}), and adaptive weights reduced it (\prov{0.0011}). The hidden-layer variant was least efficient in the linear scenarios at $n=500$. Computing time per fit was \prov{1 to 4} seconds on a laptop CPU, comparable to the RP fits.
+
+\todo{AME bias and coverage (Figure~\ref{fig:ame}). Pilot at $n=500$: 95\% bootstrap intervals for $\AME_j(t)$ covered in 0.90 of cases; coverage of the nonlinear partial-dependence surface was 0.71, reflecting smoothing bias. Plain group lasso shrank the early-time effect of $x_2$ in \emph{tve\_linear} strongly (estimated early AME $-0.12$ versus truth $-1$; unpenalized $-0.79$); adaptive weights with $\nu=2$ recovered it ($-0.68$). Rerun at the final $n_{\rm sim}$ and report TVE detection rates.}
+
+%======================================================================
+\section{Application: breast cancer}\label{sec:app}
+
+\todo{Final analysis to be run by script in \texttt{R/}. Planned design below; the provisional multi-dataset comparison is in Table~\ref{tab:real}.}
+
+We use the Rotterdam tumor bank as development data and the German Breast Cancer Study Group data as external validation data, as in Royston and Altman,\cite{royston2013} both available in the R package \texttt{survival}. The outcome is recurrence-free survival. Covariates are age, menopausal status, tumor size, number of positive nodes, progesterone and estrogen receptor levels, and hormonal treatment. Nonlinear effects of nodes and receptor levels, and non-proportional effects of tumor characteristics, are well documented in these data, which makes them a natural test of a model that estimates both without prespecification.
+
+We fit the proportional and time-varying RP models and the additive FP-KAN at defaults on the log cumulative hazard scale, report $\AME_j(t)$ and partial-dependence surfaces with 95\% bootstrap intervals ($B=200$), and assess discrimination, calibration and overall accuracy (IBS) in the external data. \todo{Figure~\ref{fig:app}: $\AME_j(t)$ for nodes, progesterone receptor and tumor size with bootstrap bands, against \texttt{rp\_tve} coefficients.}
+
+As a broader check, Table~\ref{tab:real} reports a repeated split-sample comparison on seven datasets from the \texttt{survival} package (20 random 70/30 splits, untuned). FP-KAN improved on the RP and Cox models on the larger datasets: on Rotterdam ($n=2982$) concordance rose from \prov{0.692} (\texttt{rp\_ph}) to \prov{0.710} and IBS fell from \prov{0.160} to \prov{0.153}; smaller gains were seen on GBSG and flchain. On the small datasets (lung, veteran) and on colon and pbc, the proportional RP model was as good or better; for pbc its IBS was \prov{0.130} versus \prov{0.138}. This matches the simulation: FP-KAN helps when there is structure beyond the RP model and enough events to learn it, and otherwise stays close to the RP fit.
+
+%======================================================================
+\section{Discussion}\label{sec:disc}
+
+We have proposed FP-KAN, a Kolmogorov-Arnold network placed inside the Royston-Parmar model. The model keeps what makes flexible parametric models useful in medical research: a full likelihood with left truncation, smooth survival and hazard functions, a choice of link scale, and effects that can be read covariate by covariate. It adds nonlinear, time-varying and, with hidden layers, interacting effects without prespecification. Because the RP model is exactly nested, is the null space of the smoothness penalty, and is the fallback when training does not improve on it, FP-KAN is best seen as a generalization of the RP model that moves away from it only as far as the data support.
+
+The main difference from other KAN survival models is the modeled quantity. SurvKAN and KAPLAN-HR model the log hazard as a function of covariates and time and approximate the cumulative hazard by quadrature;\cite{mastroleo2026,logothetis2026} FP-KAN models the transformed survival function, so the likelihood is exact and cheap. The price is structural: each covariate's time-varying effect has rank at most $K+1$ in time, which is the same restriction as in the RP model and is adequate for the smooth, monotone changes in effect commonly seen in clinical data, but would miss abrupt changes. Compared with CoxKAN,\cite{knottenbelt2024} FP-KAN relaxes proportional hazards and avoids the batch approximation of the partial likelihood.
+
+Several limitations should be noted. First, positivity of $\eta'$ is enforced at observed times, not globally, so extrapolated survival curves can in principle be nonmonotone; this is shared with the RP model. Second, edges are defined on the grid range of the training inputs, and outside it an edge reduces to its base term; extrapolation to covariate values outside the training range is not supported. Third, the bootstrap intervals are conditional on knots and tuning parameters and are centered on a penalized target, so they undercover where the smoothing bias is large, as seen for the nonlinear surfaces \todo{confirm with final results}. Fourth, the group lasso is fitted by a smooth, non-proximal optimizer and does not produce exact zeros; formal selection of time-varying effects would require a proximal step or a post-selection test. Finally, with small samples (a few hundred events) the RP model remained as accurate or more accurate, and we would recommend comparing FP-KAN against it by cross-validated deviance, which \texttt{tunefpkan()} provides.
+
+Extensions include symbolic regression of fitted edges to obtain closed-form effect shapes,\cite{liu2024kan,knottenbelt2024} relative survival and cure models on the RP scale, and competing risks through cause-specific FP-KANs. \todo{trim or extend once results are final.}
+
+%======================================================================
+\section*{Acknowledgments}
+\todo{acknowledgments.}
+
+\section*{Funding}
+\todo{funding sources and grant numbers, or state that none were received.}
+
+\section*{Conflict of interest}
+The author declares no potential conflict of interests.
+
+\section*{Data availability statement}
+All datasets used are publicly available in the R package \texttt{survival}. \todo{cite the datasets formally in the reference list (Dispenzieri et al.\ for flchain,\cite{dispenzieri2012} Loprinzi et al.\ for lung,\cite{loprinzi1994} plus pbc, veteran, colon, gbsg).} The R package \texttt{survkan} and all scripts reproducing the simulation study and the application are available at \todo{repository URL and DOI}.
+
+\section*{ORCID}
+\todo{ORCID iD.}
+
+\section*{Supporting information}
+Additional supporting information may be found online in the Supporting Information section at the end of the article: simulation and application scripts; additional simulation results.
+
+%======================================================================
+\appendix
+\section{Proofs}\label{app:proofs}
+
+\begin{lemma}[Span of the time bases]\label{lem:span}
+Let $A_0=[\bm 1,\rcs_0(\bm s_{\mathcal D})]=Q_0R_0$ and $A_K=[\bm 1,\rcs_K(\bm s_{\mathcal D})]=Q_KR_K$ be thin QR factorizations at the event log-times, and set $\bm B_0(s)=[1,\rcs_0(s)]\sqrt DR_0^{-1}$ and $\bm B_K(s)=[1,\rcs_K(s)]\sqrt DR_K^{-1}[\bm 0\;\,I_K]^{\top}$. Then (i) $\operatorname{span}\bm B_0=\operatorname{span}\{1,\rcs_0\}$ and (ii) $\operatorname{span}\{1,\bm B_K\}=\operatorname{span}\{1,\rcs_K\}$.
+\end{lemma}
+\begin{proof}
+(i) $R_0$ is invertible. (ii) $R_K^{-1}$ is upper triangular with nonzero diagonal, so its lower-right $K\times K$ block, which maps $\rcs_K$ to the non-constant part of $\bm B_K$, is invertible. Each column of $\bm B_K$ is a constant plus an invertible linear combination of $\rcs_K$.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:nesting}]
+By Marsden's identity, linear edges give $f_0(\bm x)=\beta_0+\bm\theta_0^{\top}\bm x$ and $f_k(\bm x)=\bm\theta_k^{\top}\bm x$ for $k\ge1$. (i) $\bm B_0^{\top}\bm\gamma$ spans $\{1,\rcs_0\}$ by Lemma~\ref{lem:span}(i), and $\beta_0$ is absorbed in the intercept. (ii) Write $B_{K,k}(s)=a_k+\rcs_K(s)^{\top}\bm m_k$. Then
+\[
+\sum_{k=1}^{K}f_k(\bm x)B_{K,k}(s)=\bm x^{\top}\Big(\sum_ka_k\bm\theta_k\Big)+\sum_{j=1}^{p}x_j\,\rcs_K(s)^{\top}(M\bm\theta_{\cdot j}),\qquad M=[\bm m_1,\dots,\bm m_K].
+\]
+The first term is linear in $\bm x$ and is absorbed in $\bm x^{\top}\bm\beta$ through $\bm\theta_0$. By Lemma~\ref{lem:span}(ii) $M$ is invertible, so $\bm\delta_j=M\bm\theta_{\cdot j}$ ranges over $\R^K$ one to one. (iii) Both likelihoods depend on the parameters only through $\eta$ and $\eta'$, which coincide.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:minibatch}]
+Each row enters the batch with probability $m/n$, and $\mathcal L_{\rm data}$ is a mean of row terms that depend only on that row's data and the shared parameters.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:nullspace}]
+$P_s=0$ if and only if $w_b=0$ and $w_s\Delta^2\bm c=\bm 0$, that is, $w_s\bm c$ is an affine sequence in $b$. On a uniform grid the Greville abscissae are equally spaced, so $w_s\bm c$ is affine in $\xi_b$ and, by Marsden's identity and the partition of unity, the edge is affine in $x$ on the grid range. The converse follows from the same identities. As $\lambda_s\to\infty$ the penalized minimizers converge to minimizers of the data loss over the null space, which by Proposition~\ref{prop:nesting} is the RP maximum likelihood fit.
+\end{proof}
+
+\begin{proof}[Group lasso in the linear parameterization]
+With $w_b=0$, $w_s=1$ and $\bm c_{k,j}=\theta_{k,j}\bm\xi$ on a common grid, $e_{k,j}=\theta_{k,j}^2\|\bm\xi\|^2$, so $P_{\rm tve}=\|\bm\xi\|\sum_j\tau_j\|\bm\theta_{\cdot j}\|_2+O(10^{-8})$.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:ame}]
+Differentiate \eqref{eq:additive} in $x_j$ and average; under linear edges $\phi_{k,j}'=\theta_{k,j}$. By the proof of Proposition~\ref{prop:nesting}, $\theta_{0,j}+\sum_k\theta_{k,j}B_{K,k}(s)$ is the coefficient of $x_j$ in the RP predictor after absorbing constants. With $K=0$ and the log cumulative hazard link, $\eta'$ does not depend on $\bm x$, so by \eqref{eq:hazard} the log hazard ratio equals the difference in $\eta$.
+\end{proof}
+
+\bibliographystyle{WileyNJD-AMA}
+\bibliography{../refs/refs}
+
+%======================================================================
+% Tables after the reference list (journal requirement).
+
+\clearpage
+\begin{table*}[t]
+\caption{Comparison of KAN-based survival models.\label{tab:related}}
+\centering
+\small
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}p{2.2cm}p{3.1cm}p{2.6cm}p{3.6cm}p{2.3cm}@{}}
+\toprule
+Model & Modeled quantity & Role of time & Likelihood & Nests\\
+\midrule
+CoxKAN\cite{knottenbelt2024} & log partial hazard $f(\bm x)$ & none (PH) & Cox partial likelihood & Cox PH\\
+SurvKAN\cite{mastroleo2026} & $\log h(t\mid\bm x)$ & network input & full; $H$ by trapezoid rule & none\\
+KAPLAN-HR\cite{logothetis2026} & $\log h(t\mid\bm x)$ & network input & full; $H$ by numerical integration & additive model (one layer)\\
+KAN-AFT\cite{kanaft2025} & $\log T=f(\bm x)+\varepsilon$ & outcome scale & censoring-adjusted losses & linear AFT\\
+FP-KAN & $\ell\{S(t\mid\bm x)\}$ & RCS of $\log t$, per-covariate outputs & full, closed form, left truncation & RP PH and RP-TVE\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\begin{table*}[t]
+\caption{Simulation: prediction performance, mean over replications. MISE, mean integrated squared error of $S(t\mid\bm x)$ against the truth; C, Harrell's concordance; IBS, integrated Brier score. Best MISE per setting in bold. \prov{Pilot values, 20 replications; to be replaced by the final run with Monte Carlo standard errors.}\label{tab:sim}}
+\centering
+\footnotesize
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}llrrrrrrr@{}}
+\toprule
+Scenario & $n$ & Cox & \texttt{rp\_ph} & \texttt{rp\_tve} & CoxKAN & \texttt{fpkan} & \texttt{fpkan\_ad2} & \texttt{fpkan\_h5}\\
+\midrule
+\multicolumn{9}{@{}l}{\emph{MISE}$\times 10^{3}$}\\
+ph\_linear & 500  & 2.04 & \textbf{1.88} & 2.45 & 6.10 & 2.56 & 2.42 & 5.64\\
+           & 2000 & 0.50 & \textbf{0.48} & 0.61 & 2.05 & 1.18 & 1.05 & 1.66\\
+tve\_linear& 500  & 5.61 & 5.66 & \textbf{2.92} & 9.67 & 3.72 & 3.38 & 8.55\\
+           & 2000 & 3.87 & 3.87 & \textbf{0.58} & 5.55 & 1.37 & 1.09 & 3.02\\
+nle\_ph    & 500  & 23.4 & 23.3 & 23.7 & 11.7 & 7.52 & \textbf{6.82} & 10.9\\
+           & 2000 & 22.4 & 22.4 & 22.4 & 3.68 & 1.43 & \textbf{1.33} & 2.80\\
+nle\_tve   & 500  & 26.8 & 26.7 & 23.6 & 15.6 & 7.19 & \textbf{7.07} & 11.6\\
+           & 2000 & 25.8 & 25.8 & 22.0 & 6.74 & 1.61 & \textbf{1.52} & 3.14\\
+inter\_tve & 500  & 16.9 & 16.8 & 13.5 & 17.4 & 15.1 & 14.6 & \textbf{13.4}\\
+           & 2000 & 16.2 & 16.2 & 11.8 & 8.17 & 13.1 & 13.1 & \textbf{4.19}\\
+\midrule
+\multicolumn{9}{@{}l}{\emph{C-index}}\\
+ph\_linear & 2000 & 0.665 & 0.665 & 0.664 & 0.660 & 0.663 & 0.663 & 0.662\\
+tve\_linear& 2000 & 0.645 & 0.644 & 0.652 & 0.638 & 0.652 & 0.652 & 0.647\\
+nle\_ph    & 2000 & 0.653 & 0.653 & 0.652 & 0.710 & 0.714 & 0.714 & 0.711\\
+nle\_tve   & 2000 & 0.658 & 0.658 & 0.665 & 0.717 & 0.724 & 0.723 & 0.723\\
+inter\_tve & 2000 & 0.650 & 0.650 & 0.657 & 0.672 & 0.655 & 0.658 & 0.682\\
+\midrule
+\multicolumn{9}{@{}l}{\emph{IBS}}\\
+ph\_linear & 2000 & 0.178 & 0.178 & 0.178 & 0.180 & 0.179 & 0.179 & 0.179\\
+tve\_linear& 2000 & 0.182 & 0.182 & 0.179 & 0.184 & 0.180 & 0.180 & 0.182\\
+nle\_ph    & 2000 & 0.186 & 0.186 & 0.186 & 0.164 & 0.162 & 0.162 & 0.164\\
+nle\_tve   & 2000 & 0.187 & 0.187 & 0.184 & 0.165 & 0.160 & 0.160 & 0.161\\
+inter\_tve & 2000 & 0.185 & 0.185 & 0.181 & 0.176 & 0.183 & 0.183 & 0.173\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\begin{table*}[t]
+\caption{Real data: mean (standard error) over 20 random 70/30 splits, untuned. C, Harrell's concordance; IBS, integrated Brier score. \prov{Pilot values.}\label{tab:real}}
+\centering
+\footnotesize
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}llcccccc@{}}
+\toprule
+Dataset & Measure & Cox & \texttt{rp\_ph} & \texttt{rp\_tve} & CoxKAN & \texttt{fpkan} & \texttt{fpkan\_h5}\\
+\midrule
+rotterdam & C   & 0.691 (0.002) & 0.692 (0.002) & 0.688 (0.002) & 0.712 (0.003) & 0.710 (0.003) & 0.711 (0.003)\\
+          & IBS & 0.160 (0.001) & 0.160 (0.001) & 0.159 (0.001) & 0.154 (0.001) & 0.153 (0.001) & 0.154 (0.001)\\
+gbsg      & C   & 0.671 (0.006) & 0.671 (0.006) & 0.662 (0.006) & 0.676 (0.009) & 0.678 (0.005) & 0.664 (0.007)\\
+          & IBS & 0.175 (0.002) & 0.176 (0.002) & 0.176 (0.002) & 0.175 (0.003) & 0.173 (0.002) & 0.177 (0.002)\\
+flchain   & C   & 0.793 (0.002) & 0.793 (0.002) & 0.793 (0.002) & 0.794 (0.002) & 0.794 (0.002) & 0.795 (0.002)\\
+          & IBS & 0.094 (0.001) & 0.094 (0.001) & 0.094 (0.001) & 0.093 (0.001) & 0.093 (0.001) & 0.093 (0.001)\\
+pbc       & C   & 0.813 (0.006) & 0.814 (0.006) & 0.782 (0.010) & 0.831 (0.005) & 0.808 (0.007) & 0.823 (0.006)\\
+          & IBS & 0.129 (0.005) & 0.130 (0.005) & 0.140 (0.006) & 0.126 (0.005) & 0.138 (0.007) & 0.126 (0.004)\\
+colon     & C   & 0.649 (0.006) & 0.649 (0.006) & 0.643 (0.006) & 0.644 (0.005) & 0.642 (0.006) & 0.638 (0.005)\\
+          & IBS & 0.175 (0.002) & 0.175 (0.002) & 0.175 (0.002) & 0.177 (0.002) & 0.177 (0.002) & 0.179 (0.002)\\
+lung      & C   & 0.619 (0.009) & 0.619 (0.009) & 0.622 (0.007) & 0.590 (0.010) & 0.606 (0.010) & 0.601 (0.012)\\
+          & IBS & 0.207 (0.004) & 0.207 (0.004) & 0.209 (0.004) & 0.213 (0.004) & 0.212 (0.004) & 0.208 (0.003)\\
+veteran   & C   & 0.717 (0.008) & 0.718 (0.008) & 0.726 (0.008) & 0.653 (0.012) & 0.725 (0.007) & 0.663 (0.012)\\
+          & IBS & 0.152 (0.004) & 0.151 (0.004) & 0.153 (0.004) & 0.170 (0.004) & 0.155 (0.004) & 0.165 (0.004)\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+%======================================================================
+% Figure placeholders (figures are uploaded separately at submission).
+
+\clearpage
+\begin{figure}[t]
+\centering
+\fbox{\parbox{0.9\textwidth}{\centering\vspace{3cm}\todo{schematic: covariates $\to$ KAN edges $\to$ outputs $f_0,f_1,\dots,f_K$; $f_0$ added to baseline spline $\bm B_0(\log t)^\top\bm\gamma$, $f_k$ multiplied by $B_{K,k}(\log t)$; $\eta\to S=\ell^{-1}(\eta)$}\vspace{3cm}}}
+\caption{Structure of the flexible parametric Kolmogorov-Arnold network.\label{fig:schematic}}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\fbox{\parbox{0.9\textwidth}{\centering\vspace{3cm}\todo{$\widehat{\AME}_j(t)$ (mean over replications) with 95\% bootstrap bands and truth, for $x_1$ and $x_2$ in \emph{tve\_linear} and \emph{nle\_tve}; plain versus adaptive group lasso}\vspace{3cm}}}
+\caption{Simulation: estimated and true time-varying average marginal effects.\label{fig:ame}}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\fbox{\parbox{0.9\textwidth}{\centering\vspace{3cm}\todo{Rotterdam: $\widehat{\AME}_j(t)$ with bootstrap bands for nodes, progesterone receptor, tumor size; partial-dependence surface for nodes}\vspace{3cm}}}
+\caption{Application: covariate effects estimated by FP-KAN in the Rotterdam data.\label{fig:app}}
+\end{figure}
+
+\end{document}
