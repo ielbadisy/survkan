@@ -58,6 +58,7 @@ fit_predict <- function(Xtr, ttr, str, Xte, times, seed) {
   })
   fp <- function(...) predict(fpkan(fml, dtr, df = 3, tve.df = 2, seed = seed, ...), dte, times = times)
   safe("fpkan", fp())
+  safe("fpkan_ad2", fp(tve.adaptive = 2))
   safe("fpkan_h5", fp(hidden = 5))
   out
 }

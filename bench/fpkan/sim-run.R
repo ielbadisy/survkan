@@ -1,5 +1,6 @@
 # FP-KAN benchmark, run step: Cox / rpsurv (PH, all-TVE) / KAN-Cox /
-# FP-KAN (additive; hidden 5), all untuned. Simulated TVE/NLE scenarios with
+# FP-KAN (additive, plain and adaptive time-varying penalty; hidden 5), all
+# untuned, at the package defaults. Simulated TVE/NLE scenarios with
 # known survival, and 7 datasets from the survival package.
 Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1")
 library(mcstatsim)
