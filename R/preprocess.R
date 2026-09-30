@@ -3,6 +3,9 @@
 # matrix. Avoids a hard dependency on the 'survival' package.
 kan_as_time_event <- function(y) {
   if (inherits(y, "Surv")) {
+    if (!identical(attr(y, "type"), "right")) {
+      stop("`kan()` needs right-censored `Surv(time, status)`; use `fpkan()` for left truncation.", call. = FALSE)
+    }
     m <- unclass(y)
     return(matrix(as.numeric(m[, 1:2]), ncol = 2, dimnames = list(NULL, c("time", "event"))))
   }
@@ -15,15 +18,11 @@ kan_as_time_event <- function(y) {
     colnames(m) <- c("time", "event")
     return(m)
   }
-  stop("`task = \"survival\"` requires `y` to be a `survival::Surv()` object or a two-column (time, event) matrix/data.frame.", call. = FALSE)
+  stop("`y` must be a `survival::Surv()` object or a two-column (time, event) matrix/data.frame.", call. = FALSE)
 }
 
 kan_n_obs <- function(y) {
   if (inherits(y, "Surv") || is.matrix(y) || is.data.frame(y)) nrow(y) else length(y)
-}
-
-kan_index_outcome <- function(y, index) {
-  if (inherits(y, "Surv") || is.matrix(y) || is.data.frame(y)) y[index, , drop = FALSE] else y[index]
 }
 
 # Learns how to turn a predictor data.frame into the numeric design matrix

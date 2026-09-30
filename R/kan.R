@@ -1,22 +1,18 @@
-#' Fit a Kolmogorov-Arnold network
+#' Fit a Cox Kolmogorov-Arnold network
 #'
-#' Fits a Kolmogorov-Arnold network (KAN; Liu et al., 2024) for tabular
-#' regression, binary or multiclass classification, or survival analysis.
-#' Every edge of the network carries its own learnable univariate function
+#' Fits a Kolmogorov-Arnold network (KAN; Liu et al., 2024) as the risk
+#' function of a Cox proportional hazards model. Every edge of the network carries its own learnable univariate function
 #' \deqn{\phi(x) = w_b \, \mathrm{silu}(x) + w_s \sum_b c_b B_b(x),}
 #' where \eqn{B_b} are degree-`k` B-splines on an adaptive grid of `grid`
 #' intervals, and every node sums its incoming edges. Training, grid updates
 #' and regularization run in native C++.
 #'
 #' @param x Predictor data.frame or matrix (`x`/`y` interface).
-#' @param y Outcome: numeric for regression, a factor/character (2 levels
-#'   for binary, 3+ for multiclass) for classification, or, for survival, a
-#'   [survival::Surv()] object or a two-column `(time, event)` matrix.
-#' @param formula,data Formula interface, e.g. `y ~ .` or
+#' @param y Right-censored survival outcome: a [survival::Surv()] object or
+#'   a two-column `(time, event)` matrix.
+#' @param formula,data Formula interface, e.g.
 #'   `survival::Surv(time, status) ~ .`, as an alternative to `x`/`y`. A
 #'   formula may also be passed as the first positional argument.
-#' @param task `"auto"` (inferred from `y`), `"regression"`, `"binary"`,
-#'   `"multiclass"` or `"survival"`.
 #' @param hidden Integer vector of hidden layer widths. `integer(0)` gives
 #'   a single KAN layer (an additive model of univariate splines).
 #' @param grid Number of spline grid intervals. A vector, e.g.
@@ -50,13 +46,14 @@
 #' @param verbose Logical; print losses every 10 epochs.
 #'
 #' @details
-#' The network has shape `c(p, hidden, q)` where `p` is the number of
+#' The network has shape `c(p, hidden, 1)` where `p` is the number of
 #' encoded predictors (numeric predictors are standardized, factors are
-#' one-hot encoded) and `q` is 1 for regression, binary and survival
-#' outcomes and the number of classes for multiclass outcomes. Losses are
-#' half mean squared error (on a standardized outcome), binary
-#' cross-entropy, categorical cross-entropy, and the batch-wise Breslow Cox
-#' partial likelihood.
+#' one-hot encoded). Its single output is the log relative hazard
+#' \eqn{f(x)} of \eqn{h(t \mid x) = h_0(t) \exp\{f(x)\}}, trained by the
+#' batch-wise negative Breslow partial log-likelihood (divided by the number
+#' of events). The baseline cumulative hazard is the Breslow estimator at
+#' the fitted risk scores. For time-varying effects and a smooth baseline,
+#' use [fpkan()].
 #'
 #' Following the paper, each activation is initialized with small random
 #' spline coefficients, `ws = 1 / sqrt(p)` and a uniform `wb`. The grid of
@@ -80,13 +77,15 @@
 #' set.seed(1)
 #' n <- 400
 #' df <- data.frame(x1 = runif(n, -1, 1), x2 = runif(n, -1, 1))
-#' df$y <- exp(sin(pi * df$x1) + df$x2^2) + rnorm(n, sd = 0.05)
-#' fit <- kan(y ~ ., df, hidden = 2, epochs = 60)
+#' t_event <- rexp(n, exp(sin(pi * df$x1) + df$x2^2))
+#' t_cens <- rexp(n, 0.3)
+#' df$time <- pmin(t_event, t_cens)
+#' df$status <- as.integer(t_event <= t_cens)
+#' fit <- kan(survival::Surv(time, status) ~ ., df, hidden = integer(0), epochs = 60)
 #' fit
 #' plot(fit)
 #' @export
 kan <- function(x = NULL, y = NULL, formula = NULL, data = NULL,
-                task = c("auto", "regression", "binary", "multiclass", "survival"),
                 hidden = 5L, grid = 5L, k = 3L, epochs = 200L, batch_size = 128L,
                 lr = 0.01, lambda = 0, mu1 = 1, mu2 = 1, grid_update = 10L,
                 grid_eps = 0.02, validation = 0.2, early_stopping = TRUE,
@@ -94,7 +93,6 @@ kan <- function(x = NULL, y = NULL, formula = NULL, data = NULL,
                 lr_schedule = c("none", "cosine", "step"), noise_scale = 0.1,
                 seed = 1L, threads = 1L, verbose = FALSE) {
   call <- match.call()
-  task <- match.arg(task)
   lr_schedule <- match.arg(lr_schedule)
   if (inherits(x, "formula")) {
     formula <- x
@@ -125,40 +123,8 @@ kan <- function(x = NULL, y = NULL, formula = NULL, data = NULL,
   if (is.null(min_epochs)) min_epochs <- min(20L, as.integer(epochs))
 
   # --- outcome ------------------------------------------------------------
-  if (task == "auto") {
-    task <- if (inherits(y, "Surv")) "survival"
-      else if (is.factor(y) || is.character(y) || is.logical(y)) {
-        if (length(unique(stats::na.omit(y))) <= 2L) "binary" else "multiclass"
-      } else if (is.matrix(y) && ncol(y) == 2L) "survival"
-      else "regression"
-  }
-  levels <- NULL
-  y_center <- 0
-  y_scale <- 1
-  if (task == "regression") {
-    yv <- as.numeric(y)
-    y_center <- mean(yv, na.rm = TRUE)
-    y_scale <- stats::sd(yv, na.rm = TRUE)
-    if (!is.finite(y_scale) || y_scale == 0) y_scale <- 1
-    Y <- matrix((yv - y_center) / y_scale, ncol = 1L)
-    n_out <- 1L
-  } else if (task %in% c("binary", "multiclass")) {
-    yf <- factor(y)
-    levels <- levels(yf)
-    if (task == "binary" && length(levels) != 2L) stop("Binary outcomes need exactly two levels.", call. = FALSE)
-    if (task == "multiclass" && length(levels) < 3L) stop("Multiclass outcomes need at least three levels.", call. = FALSE)
-    if (task == "binary") {
-      Y <- matrix(as.numeric(yf == levels[2]), ncol = 1L)
-      n_out <- 1L
-    } else {
-      Y <- matrix(0, n, length(levels))
-      Y[cbind(seq_len(n), as.integer(yf))] <- 1
-      n_out <- length(levels)
-    }
-  } else {
-    Y <- kan_as_time_event(y)
-    n_out <- 1L
-  }
+  Y <- kan_as_time_event(y)
+  n_out <- 1L
   keep <- stats::complete.cases(Y)
   if (!all(keep)) {
     x <- x[keep, , drop = FALSE]
@@ -192,7 +158,7 @@ kan <- function(x = NULL, y = NULL, formula = NULL, data = NULL,
                    min_delta = min_delta, min_epochs = as.integer(min_epochs),
                    lr_schedule = lr_schedule, seed = seed, threads = as.integer(threads),
                    verbose = verbose)
-  task_code <- kan_task_code(task)
+  task_code <- 3L
   for (s in seq_along(grid)) {
     if (s > 1L) layers <- kan_regrid_cpp(layers, Xtr, grid[s], grid_eps, threads)
     res <- kan_run_training(layers, Xtr, Ytr, Xva, Yva, task_code, settings, seed + s - 1L)
@@ -203,8 +169,7 @@ kan <- function(x = NULL, y = NULL, formula = NULL, data = NULL,
   }
 
   fit <- structure(list(
-    layers = layers, sizes = sizes, task = task, task_code = task_code,
-    levels = levels, y_center = y_center, y_scale = y_scale,
+    layers = layers, sizes = sizes, task = "survival", task_code = task_code,
     blueprint = blueprint, grid = grid, k = k,
     history = do.call(rbind, history),
     train = list(x = Xtr, y = Ytr, x_val = Xva, y_val = Yva),
@@ -277,8 +242,7 @@ kan_continue <- function(object, epochs = 100L, grid = NULL, ...) {
 
 #' @export
 print.kan <- function(x, ...) {
-  cat("Kolmogorov-Arnold network\n")
-  cat(sprintf("  task:    %s\n", x$task))
+  cat("Cox Kolmogorov-Arnold network\n")
   cat(sprintf("  shape:   [%s]\n", paste(x$sizes, collapse = ", ")))
   cat(sprintf("  grid:    %s (spline degree %d)\n", paste(x$grid, collapse = " -> "), x$k))
   n_par <- sum(vapply(x$layers, function(l) length(l$coef) + length(l$wb) + length(l$ws) + length(l$bias), numeric(1)))

@@ -2,14 +2,13 @@
 % Please edit documentation in R/kan.R
 \name{kan}
 \alias{kan}
-\title{Fit a Kolmogorov-Arnold network}
+\title{Fit a Cox Kolmogorov-Arnold network}
 \usage{
 kan(
   x = NULL,
   y = NULL,
   formula = NULL,
   data = NULL,
-  task = c("auto", "regression", "binary", "multiclass", "survival"),
   hidden = 5L,
   grid = 5L,
   k = 3L,
@@ -36,16 +35,12 @@ kan(
 \arguments{
 \item{x}{Predictor data.frame or matrix (\code{x}/\code{y} interface).}
 
-\item{y}{Outcome: numeric for regression, a factor/character (2 levels
-for binary, 3+ for multiclass) for classification, or, for survival, a
-\code{\link[survival:Surv]{survival::Surv()}} object or a two-column \verb{(time, event)} matrix.}
+\item{y}{Right-censored survival outcome: a \code{\link[survival:Surv]{survival::Surv()}} object or
+a two-column \verb{(time, event)} matrix.}
 
-\item{formula, data}{Formula interface, e.g. \code{y ~ .} or
+\item{formula, data}{Formula interface, e.g.
 \code{survival::Surv(time, status) ~ .}, as an alternative to \code{x}/\code{y}. A
 formula may also be passed as the first positional argument.}
-
-\item{task}{\code{"auto"} (inferred from \code{y}), \code{"regression"}, \code{"binary"},
-\code{"multiclass"} or \code{"survival"}.}
 
 \item{hidden}{Integer vector of hidden layer widths. \code{integer(0)} gives
 a single KAN layer (an additive model of univariate splines).}
@@ -101,22 +96,22 @@ untouched.}
 An object of class \code{kan}.
 }
 \description{
-Fits a Kolmogorov-Arnold network (KAN; Liu et al., 2024) for tabular
-regression, binary or multiclass classification, or survival analysis.
-Every edge of the network carries its own learnable univariate function
+Fits a Kolmogorov-Arnold network (KAN; Liu et al., 2024) as the risk
+function of a Cox proportional hazards model. Every edge of the network carries its own learnable univariate function
 \deqn{\phi(x) = w_b \, \mathrm{silu}(x) + w_s \sum_b c_b B_b(x),}
 where \eqn{B_b} are degree-\code{k} B-splines on an adaptive grid of \code{grid}
 intervals, and every node sums its incoming edges. Training, grid updates
 and regularization run in native C++.
 }
 \details{
-The network has shape \code{c(p, hidden, q)} where \code{p} is the number of
+The network has shape \code{c(p, hidden, 1)} where \code{p} is the number of
 encoded predictors (numeric predictors are standardized, factors are
-one-hot encoded) and \code{q} is 1 for regression, binary and survival
-outcomes and the number of classes for multiclass outcomes. Losses are
-half mean squared error (on a standardized outcome), binary
-cross-entropy, categorical cross-entropy, and the batch-wise Breslow Cox
-partial likelihood.
+one-hot encoded). Its single output is the log relative hazard
+\eqn{f(x)} of \eqn{h(t \mid x) = h_0(t) \exp\{f(x)\}}, trained by the
+batch-wise negative Breslow partial log-likelihood (divided by the number
+of events). The baseline cumulative hazard is the Breslow estimator at
+the fitted risk scores. For time-varying effects and a smooth baseline,
+use \code{\link[=fpkan]{fpkan()}}.
 
 Following the paper, each activation is initialized with small random
 spline coefficients, \code{ws = 1 / sqrt(p)} and a uniform \code{wb}. The grid of
@@ -135,8 +130,11 @@ evaluated per input and sample. A training step costs
 set.seed(1)
 n <- 400
 df <- data.frame(x1 = runif(n, -1, 1), x2 = runif(n, -1, 1))
-df$y <- exp(sin(pi * df$x1) + df$x2^2) + rnorm(n, sd = 0.05)
-fit <- kan(y ~ ., df, hidden = 2, epochs = 60)
+t_event <- rexp(n, exp(sin(pi * df$x1) + df$x2^2))
+t_cens <- rexp(n, 0.3)
+df$time <- pmin(t_event, t_cens)
+df$status <- as.integer(t_event <= t_cens)
+fit <- kan(survival::Surv(time, status) ~ ., df, hidden = integer(0), epochs = 60)
 fit
 plot(fit)
 }

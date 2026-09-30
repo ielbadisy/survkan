@@ -67,35 +67,33 @@ grad_check <- function(task, Y, lam = 0, sizes = c(3, 4, ncol(Y)), n = 25) {
   list(analytic = flat_grad(analytic$grad)[idx], numeric = num)
 }
 
-test_that("analytic gradients match finite differences for every task", {
-  n <- 25
+surv_y <- function(n) cbind(rexp(n), rbinom(n, 1, 0.7))
+
+test_that("analytic Cox gradients match finite differences", {
   set.seed(3)
-  reg <- grad_check(0L, matrix(rnorm(n), n))
-  expect_equal(reg$analytic, reg$numeric, tolerance = 1e-5)
-  bin <- grad_check(1L, matrix(rbinom(n, 1, 0.5), n))
-  expect_equal(bin$analytic, bin$numeric, tolerance = 1e-5)
-  cls <- sample(1:3, n, replace = TRUE)
-  Ym <- matrix(0, n, 3); Ym[cbind(1:n, cls)] <- 1
-  mc <- grad_check(2L, Ym)
-  expect_equal(mc$analytic, mc$numeric, tolerance = 1e-5)
-  surv <- grad_check(3L, cbind(rexp(n), rbinom(n, 1, 0.7)), sizes = c(3, 4, 1))
-  expect_equal(surv$analytic, surv$numeric, tolerance = 1e-5)
+  g <- grad_check(3L, surv_y(25), sizes = c(3, 4, 1))
+  expect_equal(g$analytic, g$numeric, tolerance = 1e-5)
 })
 
 test_that("gradients of the sparsity penalty match finite differences", {
-  n <- 25
   set.seed(4)
-  g <- grad_check(0L, matrix(rnorm(n), n), lam = 0.05)
+  g <- grad_check(3L, surv_y(25), lam = 0.05, sizes = c(3, 4, 1))
   expect_equal(g$analytic, g$numeric, tolerance = 1e-4)
+})
+
+test_that("removed task codes are rejected", {
+  layers <- kan_init_cpp(c(2, 1), 5L, 3L, 0.1, -2, 2, 1)
+  X <- matrix(rnorm(20), 10)
+  expect_error(kan_loss_grad_cpp(layers, X, matrix(rnorm(10), 10), 0L, 0, 1, 1, 1L), "task")
 })
 
 test_that("threads do not change results", {
   set.seed(5)
-  layers <- kan_init_cpp(c(4, 6, 2), 7L, 3L, 0.2, -2, 2, 3)
+  layers <- kan_init_cpp(c(4, 6, 1), 7L, 3L, 0.2, -2, 2, 3)
   X <- matrix(rnorm(200 * 4), 200)
-  Y <- matrix(rnorm(400), 200)
-  a <- kan_loss_grad_cpp(layers, X, Y, 0L, 0.01, 1, 1, 1L)
-  b <- kan_loss_grad_cpp(layers, X, Y, 0L, 0.01, 1, 1, 4L)
+  Y <- surv_y(200)
+  a <- kan_loss_grad_cpp(layers, X, Y, 3L, 0.01, 1, 1, 1L)
+  b <- kan_loss_grad_cpp(layers, X, Y, 3L, 0.01, 1, 1, 4L)
   expect_equal(a$loss, b$loss, tolerance = 1e-12)
   expect_equal(flat_grad(a$grad), flat_grad(b$grad), tolerance = 1e-12)
 })

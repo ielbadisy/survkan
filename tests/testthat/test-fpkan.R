@@ -119,10 +119,10 @@ test_that("fpkan handles proportional models, other scales and left truncation",
 
 test_that("the smoothness penalty gradient matches finite differences", {
   set.seed(1)
-  X <- matrix(runif(120, -1, 1), 40); Y <- matrix(rnorm(40), 40)
+  X <- matrix(runif(120, -1, 1), 40); Y <- cbind(rexp(40), rbinom(40, 1, 0.7))
   L <- kan_init_cpp(c(3L, 2L, 1L), 4L, 3L, 0.3, -2, 2, 3L)
-  g <- kan_loss_grad_cpp(L, X, Y, 0L, 0, 1, 1, 1L, numeric(0), smooth = 0.7)
-  f <- function(L) kan_loss_grad_cpp(L, X, Y, 0L, 0, 1, 1, 1L, numeric(0), smooth = 0.7)$loss
+  g <- kan_loss_grad_cpp(L, X, Y, 3L, 0, 1, 1, 1L, numeric(0), smooth = 0.7)
+  f <- function(L) kan_loss_grad_cpp(L, X, Y, 3L, 0, 1, 1, 1L, numeric(0), smooth = 0.7)$loss
   expect_gt(g$reg, 0)
   for (l in 1:2) for (nm in c("coef", "wb", "ws")) for (i in unique(pmin(c(1L, 7L, 1e6L), length(L[[l]][[nm]])))) {
     Lp <- L; Lm <- L
@@ -131,7 +131,7 @@ test_that("the smoothness penalty gradient matches finite differences", {
   }
   # linear edges are in the null space of the penalty
   lin <- fp_linear_layer(X, matrix(c(0.5, -1, 2), 1))
-  expect_equal(kan_loss_grad_cpp(list(lin), X, Y, 0L, 0, 1, 1, 1L, numeric(0), smooth = 5)$reg, 0)
+  expect_equal(kan_loss_grad_cpp(list(lin), X, Y, 3L, 0, 1, 1, 1L, numeric(0), smooth = 5)$reg, 0)
 })
 
 test_that("the warm start is the Royston-Parmar maximum likelihood fit", {

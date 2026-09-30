@@ -33,11 +33,11 @@ using namespace arma;
 // over input nodes, so each thread owns the gradient slices of its inputs
 // and no reduction or atomic is needed.
 //
-// Task codes: 0 = regression (half MSE), 1 = binary (sigmoid + BCE),
-// 2 = multiclass (softmax + CE), 3 = survival (batch-wise Breslow Cox
-// partial likelihood on a single risk score), 4/5/6 = flexible parametric
+// Task codes (survival only): 3 = Cox KAN (batch-wise Breslow Cox partial
+// likelihood on a single risk score), 4/5/6 = flexible parametric
 // (Royston-Parmar) survival on the hazard / odds / probit scale (see the
-// FP-KAN section below).
+// FP-KAN section below). Codes 0-2 were the regression and classification
+// losses removed in 0.4.0.
 
 static const int KMAX = 8;
 
@@ -543,38 +543,8 @@ static double fp_loss_and_grad(int scale, const mat &O, const mat &Y, const vec 
   return loss;
 }
 
-static double loss_and_grad(int task, const mat &O, const mat &Y, mat &dO) {
-  const double N = (double)O.n_cols;
-  if (task == 0) {
-    mat r = O - Y;
-    dO = r / N;
-    return 0.5 * accu(r % r) / N;
-  }
-  if (task == 1) {
-    dO.set_size(O.n_rows, O.n_cols);
-    double loss = 0.0;
-    for (uword n = 0; n < O.n_cols; ++n) {
-      double z = O(0, n), y = Y(0, n);
-      // BCE with logits: max(z,0) - z*y + log(1 + exp(-|z|))
-      loss += std::max(z, 0.0) - z * y + std::log1p(std::exp(-std::fabs(z)));
-      dO(0, n) = (sigm(z) - y) / N;
-    }
-    return loss / N;
-  }
-  if (task == 2) {
-    mat Z = O.each_row() - arma::max(O, 0);
-    mat E = arma::exp(Z);
-    rowvec s = arma::sum(E, 0);
-    mat P = E.each_row() / s;
-    dO = (P - Y) / N;
-    rowvec lse = arma::log(s);
-    double loss = 0.0;
-    for (uword n = 0; n < O.n_cols; ++n)
-      for (uword j = 0; j < O.n_rows; ++j)
-        if (Y(j, n) != 0.0) loss -= Y(j, n) * (Z(j, n) - lse[n]);
-    return loss / N;
-  }
-  // task 3: Y row 0 = time, row 1 = event
+// Task 3: Cox KAN. Y row 0 = time, row 1 = event.
+static double cox_task_loss(const mat &O, const mat &Y, mat &dO) {
   vec eta = O.row(0).t(), g;
   double loss = cox_loss_and_grad(eta, Y.row(0).t(), Y.row(1).t(), g);
   dO = g.t();
@@ -585,8 +555,9 @@ static double loss_and_grad(int task, const mat &O, const mat &Y, mat &dO) {
 static double loss_and_grad_head(int task, const mat &O, const mat &Y, const vec &head,
                                  mat &dO, vec *dhead) {
   if (task >= 4) return fp_loss_and_grad(task - 4, O, Y, head, dO, dhead);
+  if (task != 3) Rcpp::stop("Unknown task code %d.", task);
   if (dhead) dhead->zeros(head.n_elem);
-  return loss_and_grad(task, O, Y, dO);
+  return cox_task_loss(O, Y, dO);
 }
 
 // Smoothness penalty shrinking every edge toward a linear function:

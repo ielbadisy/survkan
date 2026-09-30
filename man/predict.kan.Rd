@@ -2,12 +2,12 @@
 % Please edit documentation in R/predict.R
 \name{predict.kan}
 \alias{predict.kan}
-\title{Predict from a fitted KAN}
+\title{Predict from a fitted Cox KAN}
 \usage{
 \method{predict}{kan}(
   object,
   newdata = NULL,
-  type = c("response", "class", "prob", "link", "survival"),
+  type = c("risk", "link", "survival"),
   times = NULL,
   ...
 )
@@ -18,12 +18,9 @@
 \item{newdata}{New predictors in the same representation used to fit.
 Defaults to the training data.}
 
-\item{type}{\code{"response"} (regression: prediction on the outcome scale;
-binary: probability of the second level; survival: risk score, higher
-is riskier), \code{"class"} (classification: predicted label), \code{"prob"}
-(classification: matrix of class probabilities), \code{"link"} (raw network
-output), or \code{"survival"} (survival: matrix of survival probabilities
-at \code{times}, from a Breslow baseline hazard).}
+\item{type}{\code{"risk"} (the log relative hazard \eqn{f(x)}, higher is
+riskier), \code{"link"} (same as \code{"risk"}), or \code{"survival"} (matrix of
+survival probabilities at \code{times}, from the Breslow baseline hazard).}
 
 \item{times}{Time points for \code{type = "survival"}. Defaults to the
 distinct training event times.}
@@ -31,8 +28,9 @@ distinct training event times.}
 \item{...}{Unused.}
 }
 \value{
-A numeric vector, a factor, or a matrix, depending on \code{type}.
+A numeric vector (\code{"risk"}, \code{"link"}) or an
+\verb{nrow(newdata) x length(times)} matrix (\code{"survival"}).
 }
 \description{
-Predict from a fitted KAN
+Predict from a fitted Cox KAN
 }

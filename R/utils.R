@@ -12,10 +12,6 @@ kan_with_seed <- function(seed, expr) {
   expr
 }
 
-kan_task_code <- function(task) {
-  switch(task, regression = 0L, binary = 1L, multiclass = 2L, survival = 3L)
-}
-
 # Harrell's concordance index for a risk score (higher = riskier).
 kan_cindex <- function(time, event, risk) {
   n <- length(time)
