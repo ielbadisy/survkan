@@ -1,3 +1,16 @@
+# survkan 0.7.0
+
+* `fpkan()` defaults: `smooth` is now one over the number of training
+  events and `tve.penalty` is 0.03, with `df = 3` and `tve.df = 2`
+  (`tunefpkan()` follows). This removes the loss against the
+  Royston-Parmar model on small data with many covariates (pbc) and the
+  instability on flchain, and lowers the error on nonlinear effects.
+* New `tve.adaptive` argument to `fpkan()`: an adaptive group penalty that
+  weights each covariate by the inverse of its time-varying effect in the
+  linear Royston-Parmar fit, so real time-varying effects are nearly
+  unbiased while noise covariates are still shrunk to proportional ones.
+* New vignette, "Survival analysis with Kolmogorov-Arnold networks".
+
 # survkan 0.6.0
 
 * New `bootfpkan()`: nonparametric bootstrap of an FP-KAN fit, with the
