@@ -1,3 +1,12 @@
+# survkan 0.6.0
+
+* New `bootfpkan()`: nonparametric bootstrap of an FP-KAN fit, with the
+  same settings, knots and covariate scaling, out-of-bag early stopping and
+  optional forked parallelism.
+* `predict.fpkan()` and `kaneffect()` gain `interval = "confidence"` and
+  `level` for pointwise bootstrap percentile intervals of survival curves,
+  hazards, effect surfaces and average marginal effects.
+
 # survkan 0.5.0
 
 * New `tve.penalty` argument to `fpkan()`: a group-lasso penalty on the
