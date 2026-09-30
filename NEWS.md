@@ -1,3 +1,17 @@
+# kan 0.3.0
+
+* `fpkan()` now starts from the linear Royston-Parmar fit (warm start) and
+  keeps it when training does not improve the validation loss, so FP-KAN is
+  never worse than the linear model on held-out data.
+* New `smooth` argument to `fpkan()`: a second-difference penalty on the
+  edge splines whose null space is linear edges, shrinking FP-KAN toward
+  Royston-Parmar. `grid_eps` now defaults to 1 (uniform grid) so the
+  penalty is exact.
+* New `fpkan_tune()`: K-fold cross-validation over the smoothness penalty
+  and `tve.df` (PH vs time-varying effects), then a refit on all data.
+* The additive network (`hidden = integer(0)`) is the default; hidden
+  layers are opt-in for large samples.
+
 # kan 0.2.0
 
 * New `fpkan()`: flexible parametric Kolmogorov-Arnold networks (FP-KAN),

@@ -1,6 +1,6 @@
 Package: kan
 Title: Kolmogorov-Arnold Networks for Tabular Regression, Classification and Survival
-Version: 0.2.0
+Version: 0.3.0
 Authors@R:
     person("Imad", "El Badisy", email = "elbadisyimad@gmail.com", role = c("aut", "cre"))
 Description: Kolmogorov-Arnold networks (KANs) place a learnable univariate
