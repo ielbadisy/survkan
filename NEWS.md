@@ -1,3 +1,11 @@
+# survkan 0.5.0
+
+* New `tve.penalty` argument to `fpkan()`: a group-lasso penalty on the
+  time-varying part of every covariate (the edges into the time-varying
+  outputs), leaving its proportional part alone. It removes the spurious
+  early-time effects that noise covariates otherwise pick up, and
+  `tunefpkan()` can choose it by cross-validation. Off by default.
+
 # survkan 0.4.0
 
 * The package is renamed from kan to survkan and restricted to survival
