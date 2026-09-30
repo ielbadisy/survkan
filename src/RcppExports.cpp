@@ -13,7 +13,7 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 
 // kan_init_cpp
 List kan_init_cpp(IntegerVector sizes, int G, int k, double noise_scale, double grid_lo, double grid_hi, double seed);
-RcppExport SEXP _kan_kan_init_cpp(SEXP sizesSEXP, SEXP GSEXP, SEXP kSEXP, SEXP noise_scaleSEXP, SEXP grid_loSEXP, SEXP grid_hiSEXP, SEXP seedSEXP) {
+RcppExport SEXP _survkan_kan_init_cpp(SEXP sizesSEXP, SEXP GSEXP, SEXP kSEXP, SEXP noise_scaleSEXP, SEXP grid_loSEXP, SEXP grid_hiSEXP, SEXP seedSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -30,7 +30,7 @@ END_RCPP
 }
 // kan_forward_cpp
 arma::mat kan_forward_cpp(List layers, const arma::mat& X, int threads);
-RcppExport SEXP _kan_kan_forward_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP threadsSEXP) {
+RcppExport SEXP _survkan_kan_forward_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP threadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -43,7 +43,7 @@ END_RCPP
 }
 // kan_regrid_cpp
 List kan_regrid_cpp(List layers, const arma::mat& X, int G, double grid_eps, int threads);
-RcppExport SEXP _kan_kan_regrid_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP GSEXP, SEXP grid_epsSEXP, SEXP threadsSEXP) {
+RcppExport SEXP _survkan_kan_regrid_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP GSEXP, SEXP grid_epsSEXP, SEXP threadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -58,7 +58,7 @@ END_RCPP
 }
 // kan_edge_scale_cpp
 List kan_edge_scale_cpp(List layers, const arma::mat& X, int threads);
-RcppExport SEXP _kan_kan_edge_scale_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP threadsSEXP) {
+RcppExport SEXP _survkan_kan_edge_scale_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP threadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -71,7 +71,7 @@ END_RCPP
 }
 // kan_activations_cpp
 List kan_activations_cpp(List layers, const arma::mat& X, int threads);
-RcppExport SEXP _kan_kan_activations_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP threadsSEXP) {
+RcppExport SEXP _survkan_kan_activations_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP threadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -84,7 +84,7 @@ END_RCPP
 }
 // kan_edge_values_cpp
 arma::cube kan_edge_values_cpp(List layer, const arma::mat& xgrid);
-RcppExport SEXP _kan_kan_edge_values_cpp(SEXP layerSEXP, SEXP xgridSEXP) {
+RcppExport SEXP _survkan_kan_edge_values_cpp(SEXP layerSEXP, SEXP xgridSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -96,7 +96,7 @@ END_RCPP
 }
 // kan_bspline_cpp
 List kan_bspline_cpp(const arma::vec& knots, int k, const arma::vec& x);
-RcppExport SEXP _kan_kan_bspline_cpp(SEXP knotsSEXP, SEXP kSEXP, SEXP xSEXP) {
+RcppExport SEXP _survkan_kan_bspline_cpp(SEXP knotsSEXP, SEXP kSEXP, SEXP xSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -109,7 +109,7 @@ END_RCPP
 }
 // kan_loss_grad_cpp
 List kan_loss_grad_cpp(List layers, const arma::mat& X, const arma::mat& Y, int task, double lam, double mu1, double mu2, int threads, Rcpp::NumericVector head, double smooth);
-RcppExport SEXP _kan_kan_loss_grad_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP YSEXP, SEXP taskSEXP, SEXP lamSEXP, SEXP mu1SEXP, SEXP mu2SEXP, SEXP threadsSEXP, SEXP headSEXP, SEXP smoothSEXP) {
+RcppExport SEXP _survkan_kan_loss_grad_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP YSEXP, SEXP taskSEXP, SEXP lamSEXP, SEXP mu1SEXP, SEXP mu2SEXP, SEXP threadsSEXP, SEXP headSEXP, SEXP smoothSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -129,7 +129,7 @@ END_RCPP
 }
 // kan_train_cpp
 List kan_train_cpp(List layers, const arma::mat& X, const arma::mat& Y, const arma::mat& Xval, const arma::mat& Yval, int task, int epochs, int batch_size, double lr, double lam, double mu1, double mu2, int grid_update, double grid_eps, bool early_stopping, int patience, double min_delta, int min_epochs, std::string lr_schedule, double seed, bool verbose, int threads, Rcpp::NumericVector head, double smooth);
-RcppExport SEXP _kan_kan_train_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP YSEXP, SEXP XvalSEXP, SEXP YvalSEXP, SEXP taskSEXP, SEXP epochsSEXP, SEXP batch_sizeSEXP, SEXP lrSEXP, SEXP lamSEXP, SEXP mu1SEXP, SEXP mu2SEXP, SEXP grid_updateSEXP, SEXP grid_epsSEXP, SEXP early_stoppingSEXP, SEXP patienceSEXP, SEXP min_deltaSEXP, SEXP min_epochsSEXP, SEXP lr_scheduleSEXP, SEXP seedSEXP, SEXP verboseSEXP, SEXP threadsSEXP, SEXP headSEXP, SEXP smoothSEXP) {
+RcppExport SEXP _survkan_kan_train_cpp(SEXP layersSEXP, SEXP XSEXP, SEXP YSEXP, SEXP XvalSEXP, SEXP YvalSEXP, SEXP taskSEXP, SEXP epochsSEXP, SEXP batch_sizeSEXP, SEXP lrSEXP, SEXP lamSEXP, SEXP mu1SEXP, SEXP mu2SEXP, SEXP grid_updateSEXP, SEXP grid_epsSEXP, SEXP early_stoppingSEXP, SEXP patienceSEXP, SEXP min_deltaSEXP, SEXP min_epochsSEXP, SEXP lr_scheduleSEXP, SEXP seedSEXP, SEXP verboseSEXP, SEXP threadsSEXP, SEXP headSEXP, SEXP smoothSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -163,19 +163,19 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_kan_kan_init_cpp", (DL_FUNC) &_kan_kan_init_cpp, 7},
-    {"_kan_kan_forward_cpp", (DL_FUNC) &_kan_kan_forward_cpp, 3},
-    {"_kan_kan_regrid_cpp", (DL_FUNC) &_kan_kan_regrid_cpp, 5},
-    {"_kan_kan_edge_scale_cpp", (DL_FUNC) &_kan_kan_edge_scale_cpp, 3},
-    {"_kan_kan_activations_cpp", (DL_FUNC) &_kan_kan_activations_cpp, 3},
-    {"_kan_kan_edge_values_cpp", (DL_FUNC) &_kan_kan_edge_values_cpp, 2},
-    {"_kan_kan_bspline_cpp", (DL_FUNC) &_kan_kan_bspline_cpp, 3},
-    {"_kan_kan_loss_grad_cpp", (DL_FUNC) &_kan_kan_loss_grad_cpp, 10},
-    {"_kan_kan_train_cpp", (DL_FUNC) &_kan_kan_train_cpp, 24},
+    {"_survkan_kan_init_cpp", (DL_FUNC) &_survkan_kan_init_cpp, 7},
+    {"_survkan_kan_forward_cpp", (DL_FUNC) &_survkan_kan_forward_cpp, 3},
+    {"_survkan_kan_regrid_cpp", (DL_FUNC) &_survkan_kan_regrid_cpp, 5},
+    {"_survkan_kan_edge_scale_cpp", (DL_FUNC) &_survkan_kan_edge_scale_cpp, 3},
+    {"_survkan_kan_activations_cpp", (DL_FUNC) &_survkan_kan_activations_cpp, 3},
+    {"_survkan_kan_edge_values_cpp", (DL_FUNC) &_survkan_kan_edge_values_cpp, 2},
+    {"_survkan_kan_bspline_cpp", (DL_FUNC) &_survkan_kan_bspline_cpp, 3},
+    {"_survkan_kan_loss_grad_cpp", (DL_FUNC) &_survkan_kan_loss_grad_cpp, 10},
+    {"_survkan_kan_train_cpp", (DL_FUNC) &_survkan_kan_train_cpp, 24},
     {NULL, NULL, 0}
 };
 
-RcppExport void R_init_kan(DllInfo *dll) {
+RcppExport void R_init_survkan(DllInfo *dll) {
     R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
     R_useDynamicSymbols(dll, FALSE);
 }

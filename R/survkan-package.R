@@ -1,6 +1,6 @@
 #' @keywords internal
 "_PACKAGE"
 
-#' @useDynLib kan, .registration = TRUE
+#' @useDynLib survkan, .registration = TRUE
 #' @importFrom Rcpp sourceCpp
 NULL

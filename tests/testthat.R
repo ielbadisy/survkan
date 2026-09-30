@@ -1,4 +1,4 @@
 library(testthat)
-library(kan)
+library(survkan)
 
-test_check("kan")
+test_check("survkan")

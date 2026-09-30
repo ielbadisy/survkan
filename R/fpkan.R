@@ -148,7 +148,7 @@ fp_km <- function(time, status) {
 #' Royston-Parmar model with a time-varying effect of every covariate
 #' (`rpsurv::rpsurv(..., tve = )`). Without a hidden layer the model is
 #' additive, \eqn{\eta = s_0(\log t) + \sum_j g_j(x_j, t)}, and each
-#' covariate's effect surface is read with [fpkan_effect()].
+#' covariate's effect surface is read with [kaneffect()].
 #'
 #' @param formula A formula `Surv(time, status) ~ .` or, for left-truncated
 #'   data and time-varying covariates, `Surv(start, stop, status) ~ .`.
@@ -165,7 +165,7 @@ fp_km <- function(time, status) {
 #' @param smooth Smoothness penalty on every edge: the squared second
 #'   differences of its spline coefficients plus its squared silu weight.
 #'   Its null space is the linear edges, so a large `smooth` returns the
-#'   Royston-Parmar model. Tune it with [fpkan_tune()].
+#'   Royston-Parmar model. Tune it with [tunefpkan()].
 #' @param warm_start If `TRUE`, the network starts at the linear
 #'   Royston-Parmar fit (obtained on the same likelihood) instead of at a
 #'   random initialization; the additive network then keeps that fit when no
@@ -175,8 +175,8 @@ fp_km <- function(time, status) {
 #'   updated; the default `1` keeps them uniform, as the smoothness penalty
 #'   assumes.
 #' @param epochs,batch_size,lr,validation Training controls, as in
-#'   [kan()].
-#' @inheritParams kan
+#'   [coxkan()].
+#' @inheritParams coxkan
 #' @return An object of class `c("fpkan", "kan")`.
 #' @references Royston P, Parmar MKB (2002). Flexible parametric
 #'   proportional-hazards and proportional-odds models for censored survival
@@ -401,20 +401,20 @@ fp_object <- function(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settin
 #' @examples
 #' \donttest{
 #' if (requireNamespace("survival", quietly = TRUE)) {
-#'   fit <- fpkan_tune(survival::Surv(time, status) ~ age + karno, survival::veteran,
+#'   fit <- tunefpkan(survival::Surv(time, status) ~ age + karno, survival::veteran,
 #'                     smooth = c(0, 1), folds = 3, epochs = 50)
 #'   fit$tuning
 #' }
 #' }
 #' @export
-fpkan_tune <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve.df = c(0L, 3L),
+tunefpkan <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve.df = c(0L, 3L),
                        df = 4L, scale = c("hazard", "odds", "normal"), hidden = integer(0),
                        folds = 5L, seed = 1L, ...) {
   call <- match.call()
   scale <- match.arg(scale)
   dots <- list(...)
   bad <- intersect(names(dots), c("validation", "warm_start", "smooth", "tve.df"))
-  if (length(bad)) stop(sprintf("`%s` cannot be set in fpkan_tune().", bad[1]), call. = FALSE)
+  if (length(bad)) stop(sprintf("`%s` cannot be set in tunefpkan().", bad[1]), call. = FALSE)
   args <- utils::modifyList(as.list(formals(fpkan))[c("grid", "k", "epochs", "batch_size", "lr",
     "lambda", "mu1", "mu2", "grid_update", "grid_eps", "early_stopping", "patience",
     "min_delta", "min_epochs", "noise_scale", "threads", "verbose")], dots)
@@ -554,7 +554,7 @@ predict.fpkan <- function(object, newdata = NULL, times = NULL,
 #' @return A data frame with columns `value`, `time`, `effect` (surface) or
 #'   `time`, `ame`.
 #' @export
-fpkan_effect <- function(object, feature, times = NULL, values = NULL,
+kaneffect <- function(object, feature, times = NULL, values = NULL,
                          type = c("surface", "ame"), newdata = NULL) {
   stopifnot(inherits(object, "fpkan"))
   type <- match.arg(type)

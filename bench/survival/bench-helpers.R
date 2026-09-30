@@ -110,7 +110,7 @@ fit_models <- function(Xtr, ttr, str, Xte, seed) {
   )
 
   t0 <- proc.time()[["elapsed"]]
-  km <- kan::kan(sc, y, hidden = 5, grid = 5, epochs = 200, batch_size = 128,
+  km <- survkan::coxkan(sc, y, hidden = 5, grid = 5, epochs = 200, batch_size = 128,
                  lr = 0.01, validation = 0.2, patience = 20, seed = seed, threads = 1)
   out$kan <- list(
     lp_tr = as.numeric(predict(km, sc)),

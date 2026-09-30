@@ -61,7 +61,7 @@
 #' `grid_update` epochs; each re-placement refits every outgoing spline so
 #' the function is preserved. With `lambda > 0`, training adds the penalty
 #' \eqn{\lambda \sum_l (\mu_1 |\Phi_l|_1 + \mu_2 S(\Phi_l))} of eq. 2.20,
-#' which drives unimportant edges to zero so that [kan_prune()] can remove
+#' which drives unimportant edges to zero so that [kanprune()] can remove
 #' them.
 #'
 #' Because B-splines have local support, only `k + 1` basis functions are
@@ -81,11 +81,11 @@
 #' t_cens <- rexp(n, 0.3)
 #' df$time <- pmin(t_event, t_cens)
 #' df$status <- as.integer(t_event <= t_cens)
-#' fit <- kan(survival::Surv(time, status) ~ ., df, hidden = integer(0), epochs = 60)
+#' fit <- coxkan(survival::Surv(time, status) ~ ., df, hidden = integer(0), epochs = 60)
 #' fit
 #' plot(fit)
 #' @export
-kan <- function(x = NULL, y = NULL, formula = NULL, data = NULL,
+coxkan <- function(x = NULL, y = NULL, formula = NULL, data = NULL,
                 hidden = 5L, grid = 5L, k = 3L, epochs = 200L, batch_size = 128L,
                 lr = 0.01, lambda = 0, mu1 = 1, mu2 = 1, grid_update = 10L,
                 grid_eps = 0.02, validation = 0.2, early_stopping = TRUE,
@@ -174,7 +174,7 @@ kan <- function(x = NULL, y = NULL, formula = NULL, data = NULL,
     history = do.call(rbind, history),
     train = list(x = Xtr, y = Ytr, x_val = Xva, y_val = Yva),
     settings = settings, call = call
-  ), class = "kan")
+  ), class = c("coxkan", "kan"))
   kan_finalize(fit)
 }
 
@@ -203,7 +203,7 @@ kan_finalize <- function(fit) {
 #'
 #' Resumes training from the current parameters on the stored training
 #' data, optionally after changing the grid size (grid extension) or the
-#' regularization strength. Useful after [kan_prune()].
+#' regularization strength. Useful after [kanprune()].
 #'
 #' @param object A fitted `kan` object.
 #' @param epochs Number of additional epochs.
@@ -213,7 +213,7 @@ kan_finalize <- function(fit) {
 #'   `lambda`, `grid_update`, `batch_size`).
 #' @return The updated `kan` object.
 #' @export
-kan_continue <- function(object, epochs = 100L, grid = NULL, ...) {
+kancontinue <- function(object, epochs = 100L, grid = NULL, ...) {
   stopifnot(inherits(object, "kan"))
   settings <- object$settings
   overrides <- list(...)
@@ -241,7 +241,7 @@ kan_continue <- function(object, epochs = 100L, grid = NULL, ...) {
 }
 
 #' @export
-print.kan <- function(x, ...) {
+print.coxkan <- function(x, ...) {
   cat("Cox Kolmogorov-Arnold network\n")
   cat(sprintf("  shape:   [%s]\n", paste(x$sizes, collapse = ", ")))
   cat(sprintf("  grid:    %s (spline degree %d)\n", paste(x$grid, collapse = " -> "), x$k))

@@ -4,7 +4,7 @@
 kan_as_time_event <- function(y) {
   if (inherits(y, "Surv")) {
     if (!identical(attr(y, "type"), "right")) {
-      stop("`kan()` needs right-censored `Surv(time, status)`; use `fpkan()` for left truncation.", call. = FALSE)
+      stop("`coxkan()` needs right-censored `Surv(time, status)`; use `fpkan()` for left truncation.", call. = FALSE)
     }
     m <- unclass(y)
     return(matrix(as.numeric(m[, 1:2]), ncol = 2, dimnames = list(NULL, c("time", "event"))))

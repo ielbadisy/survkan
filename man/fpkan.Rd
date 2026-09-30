@@ -57,7 +57,7 @@ samples.}
 \item{smooth}{Smoothness penalty on every edge: the squared second
 differences of its spline coefficients plus its squared silu weight.
 Its null space is the linear edges, so a large \code{smooth} returns the
-Royston-Parmar model. Tune it with \code{\link[=fpkan_tune]{fpkan_tune()}}.}
+Royston-Parmar model. Tune it with \code{\link[=tunefpkan]{tunefpkan()}}.}
 
 \item{warm_start}{If \code{TRUE}, the network starts at the linear
 Royston-Parmar fit (obtained on the same likelihood) instead of at a
@@ -72,7 +72,7 @@ least-squares refitting (grid extension).}
 \item{k}{Spline degree (0 to 8; 3 is cubic).}
 
 \item{epochs, batch_size, lr, validation}{Training controls, as in
-\code{\link[=kan]{kan()}}.}
+\code{\link[=coxkan]{coxkan()}}.}
 
 \item{lambda}{Overall strength of the sparsity penalty (0 disables it).}
 
@@ -129,7 +129,7 @@ proportional Royston-Parmar model; with \code{tve.df > 0} it is the
 Royston-Parmar model with a time-varying effect of every covariate
 (\code{rpsurv::rpsurv(..., tve = )}). Without a hidden layer the model is
 additive, \eqn{\eta = s_0(\log t) + \sum_j g_j(x_j, t)}, and each
-covariate's effect surface is read with \code{\link[=fpkan_effect]{fpkan_effect()}}.
+covariate's effect surface is read with \code{\link[=kaneffect]{kaneffect()}}.
 }
 \examples{
 \donttest{

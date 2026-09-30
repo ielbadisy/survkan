@@ -2,38 +2,38 @@
 # Generator token: 10BE3573-1514-4C36-9D1C-5A225CD40393
 
 kan_init_cpp <- function(sizes, G, k, noise_scale, grid_lo, grid_hi, seed) {
-    .Call(`_kan_kan_init_cpp`, sizes, G, k, noise_scale, grid_lo, grid_hi, seed)
+    .Call(`_survkan_kan_init_cpp`, sizes, G, k, noise_scale, grid_lo, grid_hi, seed)
 }
 
 kan_forward_cpp <- function(layers, X, threads) {
-    .Call(`_kan_kan_forward_cpp`, layers, X, threads)
+    .Call(`_survkan_kan_forward_cpp`, layers, X, threads)
 }
 
 kan_regrid_cpp <- function(layers, X, G, grid_eps, threads) {
-    .Call(`_kan_kan_regrid_cpp`, layers, X, G, grid_eps, threads)
+    .Call(`_survkan_kan_regrid_cpp`, layers, X, G, grid_eps, threads)
 }
 
 kan_edge_scale_cpp <- function(layers, X, threads) {
-    .Call(`_kan_kan_edge_scale_cpp`, layers, X, threads)
+    .Call(`_survkan_kan_edge_scale_cpp`, layers, X, threads)
 }
 
 kan_activations_cpp <- function(layers, X, threads) {
-    .Call(`_kan_kan_activations_cpp`, layers, X, threads)
+    .Call(`_survkan_kan_activations_cpp`, layers, X, threads)
 }
 
 kan_edge_values_cpp <- function(layer, xgrid) {
-    .Call(`_kan_kan_edge_values_cpp`, layer, xgrid)
+    .Call(`_survkan_kan_edge_values_cpp`, layer, xgrid)
 }
 
 kan_bspline_cpp <- function(knots, k, x) {
-    .Call(`_kan_kan_bspline_cpp`, knots, k, x)
+    .Call(`_survkan_kan_bspline_cpp`, knots, k, x)
 }
 
 kan_loss_grad_cpp <- function(layers, X, Y, task, lam, mu1, mu2, threads, head = as.numeric( c()), smooth = 0.0) {
-    .Call(`_kan_kan_loss_grad_cpp`, layers, X, Y, task, lam, mu1, mu2, threads, head, smooth)
+    .Call(`_survkan_kan_loss_grad_cpp`, layers, X, Y, task, lam, mu1, mu2, threads, head, smooth)
 }
 
 kan_train_cpp <- function(layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads, head = as.numeric( c()), smooth = 0.0) {
-    .Call(`_kan_kan_train_cpp`, layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads, head, smooth)
+    .Call(`_survkan_kan_train_cpp`, layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads, head, smooth)
 }
 

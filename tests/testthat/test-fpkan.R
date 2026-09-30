@@ -93,9 +93,9 @@ test_that("fpkan fits, predicts and recovers a time-varying effect", {
   h <- predict(fit, d[1:5, ], times = c(1, 5), type = "hazard")
   expect_true(all(h > 0))
   expect_length(predict(fit, d, type = "risk"), nrow(d))
-  ame <- fpkan_effect(fit, "x2", times = c(1, exp(1), 8), type = "ame", newdata = d)$ame
+  ame <- kaneffect(fit, "x2", times = c(1, exp(1), 8), type = "ame", newdata = d)$ame
   expect_equal(ame, log(c(1, exp(1), 8)) - 1, tolerance = 0.35)
-  e <- fpkan_effect(fit, "x1", times = 2, values = c(-0.5, 0.5))
+  e <- kaneffect(fit, "x1", times = 2, values = c(-0.5, 0.5))
   expect_lt(e$effect[1], -0.4)
   expect_gt(e$effect[2], 0.4)
   expect_equal(kan_node_names(fit, 2L), c("f0", "tve1", "tve2"))
@@ -113,7 +113,7 @@ test_that("fpkan handles proportional models, other scales and left truncation",
     S <- predict(fit, d[1:3, ], times = c(2, 6))
     expect_true(all(S > 0 & S < 1))
   }
-  more <- kan_continue(fit, epochs = 5)
+  more <- kancontinue(fit, epochs = 5)
   expect_equal(length(more$head), length(fit$head))
 })
 
@@ -148,10 +148,10 @@ test_that("the warm start is the Royston-Parmar maximum likelihood fit", {
                matrix(p$est, 4, 2, byrow = TRUE), tolerance = 1e-5, ignore_attr = TRUE)
 })
 
-test_that("fpkan_tune cross-validates smoothness and proportionality", {
+test_that("tunefpkan cross-validates smoothness and proportionality", {
   skip_if_not_installed("survival")
   d <- fp_sim(300, seed = 5)
-  fit <- fpkan_tune(survival::Surv(time, status) ~ x1 + x2, d, smooth = c(0, 10),
+  fit <- tunefpkan(survival::Surv(time, status) ~ x1 + x2, d, smooth = c(0, 10),
                     tve.df = c(0, 2), df = 3, folds = 3, epochs = 40)
   expect_s3_class(fit, "fpkan")
   expect_equal(nrow(fit$tuning), 4L)
@@ -161,5 +161,5 @@ test_that("fpkan_tune cross-validates smoothness and proportionality", {
   expect_equal(fit$settings$smooth, best$smooth)
   S <- predict(fit, d[1:3, ], times = c(2, 6))
   expect_true(all(S > 0 & S < 1))
-  expect_error(fpkan_tune(survival::Surv(time, status) ~ x1, d, validation = 0.1), "cannot be set")
+  expect_error(tunefpkan(survival::Surv(time, status) ~ x1, d, validation = 0.1), "cannot be set")
 })

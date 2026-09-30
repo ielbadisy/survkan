@@ -23,7 +23,7 @@ kan_data_matrix <- function(object, newdata) {
 #' @param newdata Data to evaluate on; defaults to the training data.
 #' @return A list with one `nout x nin` matrix per layer.
 #' @export
-kan_edge_scale <- function(object, newdata = NULL) {
+kanscale <- function(object, newdata = NULL) {
   X <- kan_data_matrix(object, newdata)
   A <- kan_edge_scale_cpp(object$layers, X, object$settings$threads)
   for (l in seq_along(A)) dimnames(A[[l]]) <- list(kan_node_names(object, l + 1L), kan_node_names(object, l))
@@ -42,7 +42,7 @@ kan_edge_scale <- function(object, newdata = NULL) {
 #' @return A data.frame with columns `layer`, `input`, `output`, `x`,
 #'   `x_original`, `phi` and `scale` (the edge magnitude).
 #' @export
-kan_edges <- function(object, layer = 1L, n_points = 101L) {
+kanedges <- function(object, layer = 1L, n_points = 101L) {
   layer <- as.integer(layer)
   if (layer < 1L || layer > length(object$layers)) stop("`layer` is out of range.", call. = FALSE)
   acts <- kan_activations_cpp(object$layers, object$train$x, object$settings$threads)
@@ -52,7 +52,7 @@ kan_edges <- function(object, layer = 1L, n_points = 101L) {
                   numeric(n_points))
   xgrid <- matrix(xgrid, nrow = n_points)
   vals <- kan_edge_values_cpp(object$layers[[layer]], xgrid)
-  scale <- kan_edge_scale(object)[[layer]]
+  scale <- kanscale(object)[[layer]]
   in_names <- kan_node_names(object, layer)
   out_names <- kan_node_names(object, layer + 1L)
   rows <- vector("list", length(in_names) * length(out_names))
@@ -83,7 +83,7 @@ kan_edges <- function(object, layer = 1L, n_points = 101L) {
 #' @return `x`, invisibly.
 #' @export
 plot.kan <- function(x, layer = 1L, max_panels = 12L, ...) {
-  ed <- kan_edges(x, layer)
+  ed <- kanedges(x, layer)
   inputs <- unique(ed$input)
   score <- tapply(ed$scale, ed$input, max)[inputs]
   inputs <- inputs[order(-score)][seq_len(min(length(inputs), max_panels))]
@@ -121,7 +121,7 @@ plot.kan <- function(x, layer = 1L, max_panels = 12L, ...) {
 #' @return A data.frame of predictors and importance scores (normalized to
 #'   sum to 1), sorted in decreasing order.
 #' @export
-kan_importance <- function(object, newdata = NULL) {
+kanimportance <- function(object, newdata = NULL) {
   X <- kan_data_matrix(object, newdata)
   A <- kan_edge_scale_cpp(object$layers, X, object$settings$threads)
   acts <- kan_activations_cpp(object$layers, X, object$settings$threads)
@@ -146,13 +146,13 @@ kan_importance <- function(object, newdata = NULL) {
 #' Node pruning of Liu et al. (2024, eq. 2.21): a hidden node is kept only
 #' if both its largest incoming and largest outgoing edge magnitudes exceed
 #' `threshold`. Works best after training with `lambda > 0`. Follow with
-#' [kan_continue()] to fine-tune the smaller network.
+#' [kancontinue()] to fine-tune the smaller network.
 #'
 #' @param object A fitted `kan` object.
 #' @param threshold Magnitude threshold.
 #' @return The pruned `kan` object.
 #' @export
-kan_prune <- function(object, threshold = 1e-2) {
+kanprune <- function(object, threshold = 1e-2) {
   L <- length(object$layers)
   if (L < 2L) return(object)
   A <- kan_edge_scale_cpp(object$layers, object$train$x, object$settings$threads)
@@ -242,14 +242,14 @@ kan_symbolic_fit <- function(x, y, f, a_grid, b_grid) {
 #'   parameters, its \eqn{R^2} and a formula string (in the layer-input
 #'   scale, i.e. standardized predictors for layer 1).
 #' @export
-kan_symbolic <- function(object, layer = 1L, candidates = NULL, min_scale = 1e-2, tol = 1e-3) {
+kansymbolic <- function(object, layer = 1L, candidates = NULL, min_scale = 1e-2, tol = 1e-3) {
   lib <- kan_symbolic_library()
   if (!is.null(candidates)) {
     bad <- setdiff(candidates, names(lib))
     if (length(bad)) stop(sprintf("Unknown candidate(s): %s.", paste(bad, collapse = ", ")), call. = FALSE)
     lib <- lib[candidates]
   }
-  ed <- kan_edges(object, layer)
+  ed <- kanedges(object, layer)
   keys <- unique(ed[, c("input", "output", "scale")])
   keys <- keys[keys$scale >= min_scale, , drop = FALSE]
   rows <- vector("list", nrow(keys))

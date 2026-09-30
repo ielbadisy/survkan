@@ -12,7 +12,7 @@
 #' @return A numeric vector (`"risk"`, `"link"`) or an
 #'   `nrow(newdata) x length(times)` matrix (`"survival"`).
 #' @export
-predict.kan <- function(object, newdata = NULL, type = c("risk", "link", "survival"),
+predict.coxkan <- function(object, newdata = NULL, type = c("risk", "link", "survival"),
                         times = NULL, ...) {
   type <- match.arg(type)
   X <- if (is.null(newdata)) object$train$x else kan_apply_blueprint(object$blueprint, newdata)

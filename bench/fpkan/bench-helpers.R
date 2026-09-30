@@ -1,7 +1,7 @@
 # Helpers for the FP-KAN benchmark: data generators, models, metrics.
 suppressPackageStartupMessages({
   library(survival)
-  library(kan)
+  library(survkan)
   library(rpsurv)
 })
 source(file.path(here, "..", "survival", "bench-helpers.R"))  # real_surv, harrell_c, ibs
@@ -52,7 +52,7 @@ fit_predict <- function(Xtr, ttr, str, Xte, times, seed) {
   safe("rp_ph", rp(rpsurv(fml, dtr, df = 3)))
   safe("rp_tve", rp(rpsurv(fml, dtr, df = 3, tve = vars, tve.df = 2)))
   safe("kan_cox", {
-    f <- kan(fml, dtr, hidden = 5, grid = 5, epochs = 200, batch_size = 128, lr = 0.01,
+    f <- coxkan(fml, dtr, hidden = 5, grid = 5, epochs = 200, batch_size = 128, lr = 0.01,
              patience = 20, seed = seed)
     predict(f, dte, type = "survival", times = times)
   })
