@@ -42,26 +42,44 @@ t_cens <- runif(n, 0, quantile(t_event, 0.9))
 d$time <- pmin(t_event, t_cens)
 d$status <- as.integer(t_event <= t_cens)
 
-fit <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, df = 3, tve.df = 2)
+fit <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, tve.adaptive = 2)
 fit
 #> Flexible parametric Kolmogorov-Arnold network (FP-KAN)
 #>   scale:   hazard
 #>   shape:   [3, 3] (outputs: f0 + 2 time-varying)
 #>   splines: baseline df 3, grid 5 (degree 3)
 #>   data:    1500 rows, 899 events
-#>   epochs:  33, best val loss 1.8087 (stage 1, epoch 3)
+#>   smooth:  0.00139276
+#>   tve pen: 0.03 (adaptive, gamma 2)
+#>   epochs:  77, best val loss 1.7983 (stage 1, epoch 47)
 predict(fit, d[1:3, ], times = c(2, 5, 10))
 #>              2         5        10
-#> [1,] 0.8085601 0.6654839 0.5231526
-#> [2,] 0.9667414 0.8154071 0.4838791
-#> [3,] 0.7778414 0.5277937 0.2683882
-ame <- kaneffect(fit, "x2", times = c(2, 5, 10), type = "ame")$ame
-ame
-#> [1] -1.25438766 -0.53594114 -0.04836915
+#> [1,] 0.8829084 0.7457559 0.5718440
+#> [2,] 0.9768294 0.8662418 0.5530650
+#> [3,] 0.7546091 0.4895990 0.2432503
 ```
 
-`tunefpkan()` chooses the smoothness penalty and proportional vs
-time-varying effects by cross-validation.
+The true average marginal effect of `x2` on the log cumulative hazard is
+`0.8 * log(0.1 t)`: -1.29, -0.55 and 0 at t = 2, 5 and 10. `bootfpkan()`
+refits the model on bootstrap resamples and gives pointwise confidence
+intervals:
+
+``` r
+fit <- bootfpkan(fit, B = 50, cores = 2)
+kaneffect(fit, "x2", times = c(2, 5, 10), type = "ame", interval = "confidence")
+#>   time        ame      lower      upper
+#> 1    2 -1.0700949 -1.3875437 -0.8623874
+#> 2    5 -0.5682252 -0.6834472 -0.2922287
+#> 3   10 -0.1688597 -0.2192037  0.1250547
+```
+
+By default the smoothness penalty is one over the number of events and a
+group penalty (`tve.penalty`) shrinks every covariate’s time-varying
+part toward a proportional effect, so noise covariates do not pick up
+spurious time-varying effects; `tve.adaptive` makes that penalty
+adaptive, which keeps real time-varying effects nearly unbiased.
+`tunefpkan()` chooses the penalties and proportional vs time-varying
+effects by cross-validation.
 
 ## Cox KAN
 
