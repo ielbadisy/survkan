@@ -10,7 +10,9 @@ kaneffect(
   times = NULL,
   values = NULL,
   type = c("surface", "ame"),
-  newdata = NULL
+  newdata = NULL,
+  interval = c("none", "confidence"),
+  level = 0.95
 )
 }
 \arguments{
@@ -26,10 +28,16 @@ kaneffect(
 
 \item{newdata}{Data over which effects are averaged; defaults to the
 training data.}
+
+\item{interval}{\code{"none"}, or \code{"confidence"} for pointwise bootstrap
+percentile intervals (needs \code{\link[=bootfpkan]{bootfpkan()}} first).}
+
+\item{level}{Confidence level of the intervals.}
 }
 \value{
 A data frame with columns \code{value}, \code{time}, \code{effect} (surface) or
-\code{time}, \code{ame}.
+\code{time}, \code{ame}, plus \code{lower} and \code{upper} with
+\code{interval = "confidence"}.
 }
 \description{
 For a numeric covariate \eqn{x_j}, computes on the model's link scale

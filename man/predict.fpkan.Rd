@@ -9,6 +9,8 @@
   newdata = NULL,
   times = NULL,
   type = c("survival", "cumhaz", "hazard", "link", "risk"),
+  interval = c("none", "confidence"),
+  level = 0.95,
   ...
 )
 }
@@ -25,10 +27,17 @@ linear predictor on the model scale), or \code{"risk"}: the link-scale
 predictor at a single time (the median event time by default), a risk
 score for concordance.}
 
+\item{interval}{\code{"none"}, or \code{"confidence"} for pointwise bootstrap
+percentile intervals (needs \code{\link[=bootfpkan]{bootfpkan()}} first).}
+
+\item{level}{Confidence level of the intervals.}
+
 \item{...}{Unused.}
 }
 \value{
 An \verb{n x length(times)} matrix, or a vector for \code{type = "risk"}.
+With \code{interval = "confidence"}, a list with elements \code{fit}, \code{lower} and
+\code{upper} of that shape.
 }
 \description{
 Predictions from an FP-KAN

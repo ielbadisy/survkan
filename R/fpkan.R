@@ -220,7 +220,8 @@ fpkan <- function(formula, data, df = 4L, tve.df = 3L,
   tr_idx <- setdiff(seq_len(n), val_idx)
   res <- fp_train(prep, tr_idx, val_idx, scale, hidden, grid, k, settings, warm_start,
                   noise_scale, seed)
-  fp_object(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settings, warm_start, call)
+  fp_object(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settings, warm_start, call,
+            noise_scale = noise_scale)
 }
 
 # Parses the formula and builds the network inputs and the time design.
@@ -375,7 +376,7 @@ fp_train <- function(prep, tr_idx, val_idx, scale, hidden, grid, k, settings, wa
 }
 
 fp_object <- function(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settings,
-                      warm_start, call, tuning = NULL) {
+                      warm_start, call, tuning = NULL, noise_scale = 0.1) {
   structure(list(
     layers = res$layers, head = res$head, sizes = res$sizes, task = "fpsurv",
     task_code = res$task_code, scale = scale, time_basis = prep$tb,
@@ -385,6 +386,7 @@ fp_object <- function(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settin
     train = list(x = prep$X[tr_idx, , drop = FALSE], y = prep$Y[tr_idx, , drop = FALSE],
                  x_val = prep$X[val_idx, , drop = FALSE], y_val = prep$Y[val_idx, , drop = FALSE]),
     surv = list(time = prep$time, status = prep$status, entry = prep$entry),
+    index = list(train = tr_idx, val = val_idx), noise_scale = noise_scale,
     settings = settings, tuning = tuning, call = call
   ), class = c("fpkan", "kan"))
 }
@@ -488,7 +490,7 @@ tunefpkan <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve
                     args$noise_scale, seed)
   }
   fp_object(prep, res, all, integer(0), scale, hidden, args$grid, args$k, st, TRUE, call,
-            tuning = cand)
+            tuning = cand, noise_scale = args$noise_scale)
 }
 
 # Link-scale predictor and its log-time derivative: n x length(times)
@@ -516,22 +518,40 @@ fp_eta <- function(object, X, times) {
 #'   linear predictor on the model scale), or `"risk"`: the link-scale
 #'   predictor at a single time (the median event time by default), a risk
 #'   score for concordance.
+#' @param interval `"none"`, or `"confidence"` for pointwise bootstrap
+#'   percentile intervals (needs [bootfpkan()] first).
+#' @param level Confidence level of the intervals.
 #' @param ... Unused.
 #' @return An `n x length(times)` matrix, or a vector for `type = "risk"`.
+#'   With `interval = "confidence"`, a list with elements `fit`, `lower` and
+#'   `upper` of that shape.
 #' @export
 predict.fpkan <- function(object, newdata = NULL, times = NULL,
-                          type = c("survival", "cumhaz", "hazard", "link", "risk"), ...) {
+                          type = c("survival", "cumhaz", "hazard", "link", "risk"),
+                          interval = c("none", "confidence"), level = 0.95, ...) {
   type <- match.arg(type)
+  interval <- match.arg(interval)
   X <- kan_data_matrix(object, newdata)
   ev <- object$surv$time[object$surv$status == 1]
   if (type == "risk") {
     if (is.null(times)) times <- stats::median(ev)
     if (length(times) != 1L) stop("`type = \"risk\"` takes a single time.", call. = FALSE)
-    return(fp_eta(object, X, times)$eta[, 1])
   }
   if (is.null(times)) times <- stats::quantile(ev, seq(0.05, 0.95, length.out = 20), names = FALSE)
   if (any(times <= 0)) stop("`times` must be positive.", call. = FALSE)
+  out <- fp_predict_matrix(object, X, times, type)
+  if (interval == "none") return(out)
+  lim <- fp_boot_limits(object, function(o) fp_predict_matrix(o, X, times, type), level)
+  shape <- function(v) {
+    if (is.matrix(out)) v <- matrix(v, nrow(out), ncol(out), dimnames = dimnames(out))
+    v
+  }
+  list(fit = out, lower = shape(lim$lower), upper = shape(lim$upper))
+}
+
+fp_predict_matrix <- function(object, X, times, type) {
   e <- fp_eta(object, X, times)
+  if (type == "risk") return(e$eta[, 1])
   S <- fp_inv_link(object$scale)(e$eta)
   out <- switch(type,
     link = e$eta,
@@ -566,13 +586,19 @@ predict.fpkan <- function(object, newdata = NULL, times = NULL,
 #' @param type `"surface"` or `"ame"`.
 #' @param newdata Data over which effects are averaged; defaults to the
 #'   training data.
+#' @param interval `"none"`, or `"confidence"` for pointwise bootstrap
+#'   percentile intervals (needs [bootfpkan()] first).
+#' @param level Confidence level of the intervals.
 #' @return A data frame with columns `value`, `time`, `effect` (surface) or
-#'   `time`, `ame`.
+#'   `time`, `ame`, plus `lower` and `upper` with
+#'   `interval = "confidence"`.
 #' @export
 kaneffect <- function(object, feature, times = NULL, values = NULL,
-                         type = c("surface", "ame"), newdata = NULL) {
+                      type = c("surface", "ame"), newdata = NULL,
+                      interval = c("none", "confidence"), level = 0.95) {
   stopifnot(inherits(object, "fpkan"))
   type <- match.arg(type)
+  interval <- match.arg(interval)
   bp <- object$blueprint
   if (!identical(bp$types[[feature]], "numeric")) stop("`feature` must be a numeric predictor.", call. = FALSE)
   col <- match(feature, bp$columns)
@@ -585,22 +611,32 @@ kaneffect <- function(object, feature, times = NULL, values = NULL,
     Xp <- X; Xm <- X
     Xp[, col] <- Xp[, col] + h
     Xm[, col] <- Xm[, col] - h
-    d <- (fp_eta(object, Xp, times)$eta - fp_eta(object, Xm, times)$eta) / (2 * h)
-    return(data.frame(time = times, ame = colMeans(d) / info$scale))
+    f <- function(o) colMeans((fp_eta(o, Xp, times)$eta - fp_eta(o, Xm, times)$eta) / (2 * h)) / info$scale
+    out <- data.frame(time = times, ame = f(object))
+  } else {
+    xs <- X[, col] * info$scale + info$center
+    if (is.null(values)) values <- seq(min(xs), max(xs), length.out = 25)
+    ref <- stats::median(xs)
+    Zs <- lapply(c(ref, values), function(v) {
+      Z <- X
+      Z[, col] <- (v - info$center) / info$scale
+      Z
+    })
+    f <- function(o) {
+      pd <- vapply(Zs, function(Z) colMeans(fp_eta(o, Z, times)$eta), numeric(length(times)))
+      pd <- matrix(pd, length(times))
+      as.vector(t(pd[, -1, drop = FALSE] - pd[, 1]))
+    }
+    out <- data.frame(value = rep(values, times = length(times)),
+                      time = rep(times, each = length(values)),
+                      effect = f(object))
   }
-  xs <- X[, col] * info$scale + info$center
-  if (is.null(values)) values <- seq(min(xs), max(xs), length.out = 25)
-  ref <- stats::median(xs)
-  pd <- function(v) {
-    Z <- X
-    Z[, col] <- (v - info$center) / info$scale
-    colMeans(fp_eta(object, Z, times)$eta)
+  if (interval == "confidence") {
+    lim <- fp_boot_limits(object, f, level)
+    out$lower <- lim$lower
+    out$upper <- lim$upper
   }
-  base <- pd(ref)
-  eff <- t(vapply(values, function(v) pd(v) - base, numeric(length(times))))
-  data.frame(value = rep(values, times = length(times)),
-             time = rep(times, each = length(values)),
-             effect = as.vector(eff))
+  out
 }
 
 #' @export
@@ -614,6 +650,7 @@ print.fpkan <- function(x, ...) {
   cat(sprintf("  data:    %d rows, %d events\n", length(x$surv$time), sum(x$surv$status)))
   if (x$settings$smooth > 0) cat(sprintf("  smooth:  %g\n", x$settings$smooth))
   if (isTRUE(x$settings$tve > 0)) cat(sprintf("  tve pen: %g\n", x$settings$tve))
+  if (!is.null(x$boot)) cat(sprintf("  boot:    %d replicates\n", length(x$boot$fits)))
   if (isTRUE(x$linear) && nrow(x$history)) cat("  fit:     kept the linear Royston-Parmar start (no epoch improved on it)\n")
   h <- x$history
   if (!nrow(h)) {

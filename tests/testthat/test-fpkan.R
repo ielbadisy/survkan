@@ -204,3 +204,46 @@ test_that("the time-varying penalty removes spurious time-varying effects", {
   expect_gt(spread(f1, "x2"), 0.5)
   expect_error(fpkan(survival::Surv(time, status) ~ x1, d, tve.penalty = -1), "non-negative")
 })
+
+test_that("bootfpkan gives percentile intervals for predictions and effects", {
+  skip_if_not_installed("survival")
+  d <- survival::veteran
+  fit <- fpkan(survival::Surv(time, status) ~ age + karno, d, df = 3, tve.df = 2,
+               epochs = 30, seed = 2)
+  expect_error(predict(fit, d[1:2, ], times = 50, interval = "confidence"), "bootfpkan")
+  fit <- bootfpkan(fit, B = 12, seed = 3)
+  expect_length(fit$boot$fits, 12)
+  expect_output(print(fit), "12 replicates")
+  p <- predict(fit, d[1:4, ], times = c(30, 90), interval = "confidence")
+  expect_named(p, c("fit", "lower", "upper"))
+  expect_equal(dim(p$lower), c(4L, 2L))
+  expect_true(all(p$lower <= p$upper))
+  expect_true(all(p$lower >= 0 & p$upper <= 1))
+  expect_equal(p$fit, predict(fit, d[1:4, ], times = c(30, 90)))
+  r <- predict(fit, d[1:4, ], type = "risk", interval = "confidence", level = 0.8)
+  expect_length(r$lower, 4)
+  a <- kaneffect(fit, "karno", type = "ame", times = c(30, 90), interval = "confidence")
+  expect_named(a, c("time", "ame", "lower", "upper"))
+  expect_true(all(a$lower <= a$upper))
+  s <- kaneffect(fit, "karno", times = c(30, 90), values = c(40, 60, 80), interval = "confidence")
+  expect_equal(nrow(s), 6L)
+  expect_equal(s$effect, kaneffect(fit, "karno", times = c(30, 90), values = c(40, 60, 80))$effect)
+  expect_true(all(s$lower <= s$upper))
+  # the reference value has zero effect in every replicate
+  s0 <- kaneffect(fit, "karno", times = 50, values = stats::median(d$karno), interval = "confidence")
+  expect_equal(c(s0$lower, s0$upper), c(0, 0))
+})
+
+test_that("bootfpkan refits tuned fits and runs replicates in parallel", {
+  skip_if_not_installed("survival")
+  skip_on_os("windows")
+  d <- survival::veteran
+  fit <- tunefpkan(survival::Surv(time, status) ~ age + karno, d, smooth = c(0, 1),
+                   tve.df = 0L, folds = 2, epochs = 20)
+  b1 <- bootfpkan(fit, B = 4, seed = 5)
+  b2 <- bootfpkan(fit, B = 4, seed = 5, cores = 2)
+  p1 <- predict(b1, d[1:3, ], times = 60, interval = "confidence")
+  p2 <- predict(b2, d[1:3, ], times = 60, interval = "confidence")
+  expect_equal(p1$lower, p2$lower)
+  expect_error(bootfpkan(fit, B = 1), "at least 2")
+})

@@ -27,6 +27,7 @@ Depends:
 Imports:
     graphics,
     grDevices,
+    parallel,
     Rcpp,
     stats
 LinkingTo:
