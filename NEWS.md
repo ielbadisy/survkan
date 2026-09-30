@@ -1,3 +1,15 @@
+# survkan 0.4.0
+
+* The package is renamed from kan to survkan and restricted to survival
+  outcomes. The regression, binary and multiclass tasks are removed.
+* `kan()` is renamed `coxkan()`: a Cox KAN for right-censored
+  `Surv(time, status)` outcomes. `predict()` returns the risk score
+  (`type = "risk"`, the default) or survival curves (`type = "survival"`).
+* Exported helpers lose their underscores: `kanedges()`, `kanscale()`,
+  `kanimportance()`, `kanprune()`, `kancontinue()`, `kansymbolic()`,
+  `kaneffect()` (was `fpkan_effect()`) and `tunefpkan()` (was
+  `fpkan_tune()`).
+
 # kan 0.3.0
 
 * `fpkan()` now starts from the linear Royston-Parmar fit (warm start) and
