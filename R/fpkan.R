@@ -174,6 +174,17 @@ fp_km <- function(time, status) {
 #'   part is shrunk at once and its proportional part is left alone, so
 #'   noise covariates do not pick up spurious time-varying effects. `0`
 #'   (default) disables it.
+#' @param tve.adaptive Exponent \eqn{\gamma} of an adaptive group penalty
+#'   (Wang and Leng 2008) for the additive network: covariate \eqn{j} is
+#'   penalized by \eqn{\tau / \lVert \tilde\theta_j^{TVE} \rVert_2^\gamma},
+#'   where \eqn{\tilde\theta} is the unpenalized linear Royston-Parmar fit
+#'   with time-varying effects. Covariates with a clear time-varying effect
+#'   are then barely shrunk and noise covariates are shrunk hard, which
+#'   removes most of the bias of the plain group penalty on a real
+#'   time-varying effect. The default `0` is the plain penalty, the more
+#'   robust choice for prediction with many correlated covariates, where the
+#'   pilot fit is noisy; use `1` or `2` when the aim is to estimate a
+#'   covariate's time-varying effect.
 #' @param warm_start If `TRUE`, the network starts at the linear
 #'   Royston-Parmar fit (obtained on the same likelihood) instead of at a
 #'   random initialization; the additive network then keeps that fit when no
@@ -200,7 +211,7 @@ fp_km <- function(time, status) {
 #' @export
 fpkan <- function(formula, data, df = 4L, tve.df = 3L,
                   scale = c("hazard", "odds", "normal"), hidden = integer(0),
-                  smooth = 0, tve.penalty = 0, warm_start = TRUE,
+                  smooth = 0, tve.penalty = 0, tve.adaptive = 0, warm_start = TRUE,
                   grid = 5L, k = 3L, epochs = 500L, batch_size = 256L, lr = 0.01,
                   lambda = 0, mu1 = 1, mu2 = 1, grid_update = 10L, grid_eps = 1,
                   validation = 0.2, early_stopping = TRUE, patience = 30L,
@@ -211,13 +222,13 @@ fpkan <- function(formula, data, df = 4L, tve.df = 3L,
   scale <- match.arg(scale)
   lr_schedule <- match.arg(lr_schedule)
   prep <- fp_prepare(formula, data, df, tve.df, seed)
-  settings <- fp_settings(epochs, batch_size, lr, lambda, mu1, mu2, grid_update, grid_eps,
-                          early_stopping, patience, min_delta, min_epochs, lr_schedule,
-                          seed, threads, verbose, smooth, tve.penalty)
   n <- length(prep$time)
   val_idx <- integer(0)
   if (validation > 0) val_idx <- kan_with_seed(seed, sample.int(n, max(1L, floor(n * validation))))
   tr_idx <- setdiff(seq_len(n), val_idx)
+  settings <- fp_settings(epochs, batch_size, lr, lambda, mu1, mu2, grid_update, grid_eps,
+                          early_stopping, patience, min_delta, min_epochs, lr_schedule,
+                          seed, threads, verbose, smooth, tve.penalty, tve.adaptive)
   res <- fp_train(prep, tr_idx, val_idx, scale, hidden, grid, k, settings, warm_start,
                   noise_scale, seed)
   fp_object(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settings, warm_start, call,
@@ -261,16 +272,19 @@ fp_prepare <- function(formula, data, df, tve.df, seed) {
 
 fp_settings <- function(epochs, batch_size, lr, lambda, mu1, mu2, grid_update, grid_eps,
                         early_stopping, patience, min_delta, min_epochs, lr_schedule,
-                        seed, threads, verbose, smooth, tve.penalty = 0) {
+                        seed, threads, verbose, smooth, tve.penalty = 0, tve.adaptive = 0) {
   if (is.null(min_epochs)) min_epochs <- min(20L, as.integer(epochs))
   if (smooth < 0) stop("`smooth` must be non-negative.", call. = FALSE)
   if (tve.penalty < 0) stop("`tve.penalty` must be non-negative.", call. = FALSE)
+  if (!is.numeric(tve.adaptive) || length(tve.adaptive) != 1L || tve.adaptive < 0)
+    stop("`tve.adaptive` must be a non-negative number.", call. = FALSE)
   list(epochs = as.integer(epochs), batch_size = as.integer(batch_size), lr = lr,
        lambda = lambda, mu1 = mu1, mu2 = mu2, grid_update = as.integer(grid_update),
        grid_eps = grid_eps, early_stopping = early_stopping, patience = as.integer(patience),
        min_delta = min_delta, min_epochs = as.integer(min_epochs),
        lr_schedule = lr_schedule, seed = seed, threads = as.integer(threads),
-       verbose = verbose, smooth = smooth, tve = tve.penalty)
+       verbose = verbose, smooth = smooth, tve = tve.penalty,
+       tve_adaptive = tve.adaptive)
 }
 
 # Linear Royston-Parmar fit on the network's own likelihood: one layer whose
@@ -338,9 +352,18 @@ fp_train <- function(prep, tr_idx, val_idx, scale, hidden, grid, k, settings, wa
   head <- fp_start_head(prep$time[tr_idx], prep$status[tr_idx], prep$tb, scale)
   layers <- kan_init_cpp(sizes, grid[1], as.integer(k), noise_scale, -2, 2, seed)
   layers[[length(layers)]]$wb[] <- 0
+  tau <- if (is.null(settings$tve)) 0 else settings$tve
+  tve_w <- NULL
   if (warm_start) {
+    gamma <- if (is.null(settings$tve_adaptive)) 0 else settings$tve_adaptive
+    if (tau > 0 && gamma > 0 && nout > 1L && !length(hidden)) {
+      pilot <- fp_linear_start(Xtr, Ytr, task_code, head, nout, grid[1], as.integer(k),
+                               settings$threads, 0)
+      tve_w <- fp_adaptive_weights(pilot$layer, gamma)
+      settings$tve <- tau * tve_w
+    }
     lin <- fp_linear_start(Xtr, Ytr, task_code, head, nout, grid[1], as.integer(k), settings$threads,
-                           if (is.null(settings$tve)) 0 else settings$tve)
+                           settings$tve)
     head <- lin$head
     if (!length(hidden)) layers <- list(lin$layer)
   }
@@ -372,7 +395,15 @@ fp_train <- function(prep, tr_idx, val_idx, scale, hidden, grid, k, settings, wa
     kept_start <- TRUE
   }
   list(layers = layers, head = head, sizes = sizes, task_code = task_code, history = history,
-       best_epoch = best_epoch, val_loss = val_loss, kept_start = kept_start)
+       best_epoch = best_epoch, val_loss = val_loss, kept_start = kept_start, tve_weights = tve_w)
+}
+
+# Adaptive group-lasso weights 1 / ||theta_j||^gamma of the time-varying
+# edges of each covariate in an unpenalized linear fit (floored to stay finite).
+fp_adaptive_weights <- function(layer, gamma) {
+  C <- layer$coef
+  g <- vapply(seq_len(dim(C)[3]), function(i) sqrt(sum(C[-1, , i]^2)), numeric(1))
+  1 / pmax(g, 1e-3)^gamma
 }
 
 fp_object <- function(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settings,
@@ -387,6 +418,7 @@ fp_object <- function(prep, res, tr_idx, val_idx, scale, hidden, grid, k, settin
                  x_val = prep$X[val_idx, , drop = FALSE], y_val = prep$Y[val_idx, , drop = FALSE]),
     surv = list(time = prep$time, status = prep$status, entry = prep$entry),
     index = list(train = tr_idx, val = val_idx), noise_scale = noise_scale,
+    tve_weights = res$tve_weights,
     settings = settings, tuning = tuning, call = call
   ), class = c("fpkan", "kan"))
 }
@@ -431,7 +463,7 @@ tunefpkan <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve
   if (length(bad)) stop(sprintf("`%s` cannot be set in tunefpkan().", bad[1]), call. = FALSE)
   args <- utils::modifyList(as.list(formals(fpkan))[c("grid", "k", "epochs", "batch_size", "lr",
     "lambda", "mu1", "mu2", "grid_update", "grid_eps", "early_stopping", "patience",
-    "min_delta", "min_epochs", "noise_scale", "threads", "verbose")], dots)
+    "min_delta", "min_epochs", "noise_scale", "threads", "verbose", "tve.adaptive")], dots)
   args$lr_schedule <- if (is.null(dots$lr_schedule)) "none" else dots$lr_schedule
   preps <- lapply(stats::setNames(as.list(tve.df), tve.df),
                   function(v) fp_prepare(formula, data, df, v, seed))
@@ -448,7 +480,8 @@ tunefpkan <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve
   settings_for <- function(sm, tp, epochs = args$epochs, early = args$early_stopping) {
     fp_settings(epochs, args$batch_size, args$lr, args$lambda, args$mu1, args$mu2,
                 args$grid_update, args$grid_eps, early, args$patience, args$min_delta,
-                args$min_epochs, args$lr_schedule, seed, args$threads, args$verbose, sm, tp)
+                args$min_epochs, args$lr_schedule, seed, args$threads, args$verbose, sm, tp,
+                args$tve.adaptive)
   }
   cand <- expand.grid(smooth = smooth, tve.penalty = tve.penalty, tve.df = as.integer(tve.df))
   cand <- cand[cand$tve.df > 0L | cand$tve.penalty == min(tve.penalty), , drop = FALSE]
@@ -473,22 +506,12 @@ tunefpkan <- function(formula, data, smooth = c(0, 1e-3, 1e-2, 1e-1, 1, 10), tve
   prep <- preps[[as.character(cand$tve.df[best])]]
   ep <- cand$epochs[best]
   all <- seq_len(n)
-  if (ep == 0L && !length(hidden)) {
-    lin <- fp_linear_start(prep$X, prep$Y, 4L + fp_scale_code(scale), 
-                           fp_start_head(prep$time, prep$status, prep$tb, scale),
-                           1L + prep$K, as.integer(args$grid[1]), as.integer(args$k), args$threads,
-                           cand$tve.penalty[best])
-    st <- settings_for(cand$smooth[best], cand$tve.penalty[best], epochs = 0L, early = FALSE)
-    res <- list(layers = list(lin$layer), head = lin$head, sizes = c(ncol(prep$X), 1L + prep$K),
-                task_code = 4L + fp_scale_code(scale), kept_start = TRUE,
-                history = data.frame(stage = integer(0), grid = integer(0), epoch = integer(0),
-                                     train_loss = numeric(0), val_loss = numeric(0)))
-  } else {
-    st <- settings_for(cand$smooth[best], cand$tve.penalty[best], epochs = max(1L, ep), early = FALSE)
-    st$min_epochs <- min(st$min_epochs, st$epochs)
-    res <- fp_train(prep, all, integer(0), scale, hidden, args$grid, args$k, st, TRUE,
-                    args$noise_scale, seed)
-  }
+  st <- settings_for(cand$smooth[best], cand$tve.penalty[best], epochs = ep, early = FALSE)
+  if (ep == 0L && length(hidden)) st$epochs <- 1L
+  st$min_epochs <- min(st$min_epochs, st$epochs)
+  res <- fp_train(prep, all, integer(0), scale, hidden, args$grid, args$k, st, TRUE,
+                  args$noise_scale, seed)
+  if (st$epochs == 0L) res$kept_start <- TRUE
   fp_object(prep, res, all, integer(0), scale, hidden, args$grid, args$k, st, TRUE, call,
             tuning = cand, noise_scale = args$noise_scale)
 }
@@ -649,7 +672,8 @@ print.fpkan <- function(x, ...) {
               paste(x$grid, collapse = " -> "), x$k))
   cat(sprintf("  data:    %d rows, %d events\n", length(x$surv$time), sum(x$surv$status)))
   if (x$settings$smooth > 0) cat(sprintf("  smooth:  %g\n", x$settings$smooth))
-  if (isTRUE(x$settings$tve > 0)) cat(sprintf("  tve pen: %g\n", x$settings$tve))
+  if (isTRUE(x$settings$tve > 0)) cat(sprintf("  tve pen: %g%s\n", x$settings$tve,
+    if (isTRUE(x$settings$tve_adaptive > 0)) sprintf(" (adaptive, gamma %g)", x$settings$tve_adaptive) else ""))
   if (!is.null(x$boot)) cat(sprintf("  boot:    %d replicates\n", length(x$boot$fits)))
   if (isTRUE(x$linear) && nrow(x$history)) cat("  fit:     kept the linear Royston-Parmar start (no epoch improved on it)\n")
   h <- x$history

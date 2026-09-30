@@ -13,6 +13,7 @@ fpkan(
   hidden = integer(0),
   smooth = 0,
   tve.penalty = 0,
+  tve.adaptive = 0,
   warm_start = TRUE,
   grid = 5L,
   k = 3L,
@@ -68,6 +69,18 @@ edges into the time-varying outputs. A whole covariate's time-varying
 part is shrunk at once and its proportional part is left alone, so
 noise covariates do not pick up spurious time-varying effects. \code{0}
 (default) disables it.}
+
+\item{tve.adaptive}{Exponent \eqn{\gamma} of an adaptive group penalty
+(Wang and Leng 2008) for the additive network: covariate \eqn{j} is
+penalized by \eqn{\tau / \lVert \tilde\theta_j^{TVE} \rVert_2^\gamma},
+where \eqn{\tilde\theta} is the unpenalized linear Royston-Parmar fit
+with time-varying effects. Covariates with a clear time-varying effect
+are then barely shrunk and noise covariates are shrunk hard, which
+removes most of the bias of the plain group penalty on a real
+time-varying effect. The default \code{0} is the plain penalty, the more
+robust choice for prediction with many correlated covariates, where the
+pilot fit is noisy; use \code{1} or \code{2} when the aim is to estimate a
+covariate's time-varying effect.}
 
 \item{warm_start}{If \code{TRUE}, the network starts at the linear
 Royston-Parmar fit (obtained on the same likelihood) instead of at a

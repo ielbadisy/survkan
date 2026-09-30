@@ -596,15 +596,20 @@ static double smooth_value_grad(const Layer &L, double smooth, Grad &G) {
 // (FP-KAN only). Outputs 1..K of the last layer multiply the time bases
 // s_k(log t), so the edges from input i into those outputs form input i's
 // time-varying part. With e_{k,i} = ws^2 |c|^2 + wb^2 for edge (k, i),
-//   P = tve * sum_i sqrt(sum_{k >= 1} e_{k,i} + eps),
+//   P = sum_i tve_i * sqrt(sum_{k >= 1} e_{k,i} + eps),
 // a group lasso: a whole input's time-varying part is shrunk at once, and
 // its proportional part (output 0) is left alone. In the additive network
-// the inputs are the covariates. Adds its gradient to G.
-static double tve_value_grad(const Layer &L, double tve, Grad &G) {
+// the inputs are the covariates. tve holds one weight per input (adaptive
+// group lasso) or a single weight for all. Adds its gradient to G.
+static double tve_value_grad(const Layer &L, const vec &tve, Grad &G) {
   const uword nout = L.nout(), nin = L.nin(), nb = L.nb();
   const double eps = 1e-8;
+  if (tve.n_elem != 1 && tve.n_elem != nin)
+    Rcpp::stop("`tve` must have length 1 or the number of last-layer inputs.");
   double pen = 0.0;
   for (uword i = 0; i < nin; ++i) {
+    const double ti = tve.n_elem == 1 ? tve[0] : tve[i];
+    if (ti <= 0.0) continue;
     double e = 0.0;
     for (uword o = 1; o < nout; ++o) {
       double csq = 0.0;
@@ -612,8 +617,8 @@ static double tve_value_grad(const Layer &L, double tve, Grad &G) {
       e += L.ws(o, i) * L.ws(o, i) * csq + L.wb(o, i) * L.wb(o, i);
     }
     const double g = std::sqrt(e + eps);
-    pen += g;
-    const double f = tve / g;  // d(tve * g) / d(e) = tve / (2 g); times the 2 of d(e)
+    pen += ti * g;
+    const double f = ti / g;  // d(ti * g) / d(e) = ti / (2 g); times the 2 of d(e)
     for (uword o = 1; o < nout; ++o) {
       const double w = L.ws(o, i);
       double csq = 0.0;
@@ -625,7 +630,7 @@ static double tve_value_grad(const Layer &L, double tve, Grad &G) {
       G.wb(o, i) += f * L.wb(o, i);
     }
   }
-  return tve * pen;
+  return pen;
 }
 
 // Full loss (data + regularization) and gradients for one batch.
@@ -633,7 +638,7 @@ static double batch_step(const std::vector<Layer> &net, const vec &head, const m
                          const mat &Y, int task, double lam, double mu1, double mu2,
                          std::vector<Grad> &grads, vec &dhead, std::vector<Cache> &caches,
                          int threads, double *reg_out, double smooth = 0.0,
-                         double tve = 0.0) {
+                         const vec &tve = vec()) {
   const size_t L = net.size();
   mat A = X, Z;
   for (size_t l = 0; l < L; ++l) {
@@ -653,7 +658,7 @@ static double batch_step(const std::vector<Layer> &net, const vec &head, const m
     }
     layer_backward(net[l], caches[l], dY, Gr, grads[l], dX, l > 0, threads);
     if (smooth > 0.0) reg += smooth_value_grad(net[l], smooth, grads[l]);
-    if (tve > 0.0 && task >= 4 && l + 1 == L) reg += tve_value_grad(net[l], tve, grads[l]);
+    if (tve.n_elem && tve.max() > 0.0 && task >= 4 && l + 1 == L) reg += tve_value_grad(net[l], tve, grads[l]);
     if (l > 0) dY.swap(dX);
   }
   if (reg_out) *reg_out = reg;
@@ -932,13 +937,15 @@ List kan_bspline_cpp(const arma::vec &knots, int k, const arma::vec &x) {
 List kan_loss_grad_cpp(List layers, const arma::mat &X, const arma::mat &Y, int task,
                        double lam, double mu1, double mu2, int threads,
                        Rcpp::NumericVector head = Rcpp::NumericVector::create(),
-                       double smooth = 0.0, double tve = 0.0) {
+                       double smooth = 0.0,
+                       Rcpp::NumericVector tve = Rcpp::NumericVector::create(0.0)) {
   std::vector<Layer> net = layers_from_list(layers);
+  const vec tv = as<vec>(tve);
   std::vector<Grad> grads(net.size());
   std::vector<Cache> caches(net.size());
   vec h = as<vec>(head), dh;
   double reg = 0.0;
-  double loss = batch_step(net, h, X.t(), Y.t(), task, lam, mu1, mu2, grads, dh, caches, threads, &reg, smooth, tve);
+  double loss = batch_step(net, h, X.t(), Y.t(), task, lam, mu1, mu2, grads, dh, caches, threads, &reg, smooth, tv);
   List g(net.size());
   for (size_t l = 0; l < net.size(); ++l)
     g[l] = List::create(_["coef"] = grads[l].C, _["wb"] = grads[l].wb,
@@ -956,8 +963,10 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
                    int min_epochs, std::string lr_schedule, double seed,
                    bool verbose, int threads,
                    Rcpp::NumericVector head = Rcpp::NumericVector::create(),
-                   double smooth = 0.0, double tve = 0.0) {
+                   double smooth = 0.0,
+                   Rcpp::NumericVector tve = Rcpp::NumericVector::create(0.0)) {
   std::vector<Layer> net = layers_from_list(layers);
+  const vec tv = as<vec>(tve);
   vec hd = as<vec>(head), dhead;
   const mat Xt = X.t(), Yt = Y.t();
   const mat Xvt = Xval.t(), Yvt = Yval.t();
@@ -997,7 +1006,7 @@ List kan_train_cpp(List layers, const arma::mat &X, const arma::mat &Y,
       for (uword a = start; a < end; ++a) bi[a - start] = idx[a];
       mat Xb = Xt.cols(bi), Yb = Yt.cols(bi);
       double loss = batch_step(net, hd, Xb, Yb, task, lam, mu1, mu2, grads, dhead, caches,
-                               threads, nullptr, smooth, tve);
+                               threads, nullptr, smooth, tv);
       tot += loss * (double)(end - start);
       adam_step(net, grads, hd, dhead, adam, lr_e);
     }

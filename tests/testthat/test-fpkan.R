@@ -83,7 +83,7 @@ test_that("fpkan fits, predicts and recovers a time-varying effect", {
   skip_if_not_installed("survival")
   d <- fp_sim(1500)
   fit <- fpkan(survival::Surv(time, status) ~ x1 + x2, d, df = 3, tve.df = 2,
-               epochs = 300, validation = 0, seed = 1)
+               tve.penalty = 0, epochs = 300, validation = 0, seed = 1)
   expect_s3_class(fit, "fpkan")
   expect_output(print(fit), "FP-KAN")
   S <- predict(fit, d[1:5, ], times = c(1, 5, 10))
@@ -184,6 +184,16 @@ test_that("the time-varying group penalty gradient matches finite differences", 
   # only the edges into the time-varying outputs (rows 2, 3 of the last layer)
   expect_equal(unname(g$grad[[2]]$wb[1, ]),
                unname(kan_loss_grad_cpp(layers, X, Y, 4L, 0, 1, 1, 1L, head)$grad[[2]]$wb[1, ]))
+  # per-input weights: tve = c(a, b) is the sum of the two one-input penalties
+  fw <- function(w) kan_loss_grad_cpp(layers, X, Y, 4L, 0, 1, 1, 1L, head, tve = w)$reg
+  expect_equal(fw(c(0.2, 0.2)), g$reg)
+  expect_equal(fw(c(0.3, 0.7)), fw(c(0.3, 0)) + fw(c(0, 0.7)))
+  gw <- function(L) kan_loss_grad_cpp(L, X, Y, 4L, 0, 1, 1, 1L, head, tve = c(0.3, 0.7))
+  gg <- gw(layers)
+  Lp <- layers; Lm <- layers
+  Lp[[2]]$coef[2, 1, 2] <- Lp[[2]]$coef[2, 1, 2] + e; Lm[[2]]$coef[2, 1, 2] <- Lm[[2]]$coef[2, 1, 2] - e
+  expect_equal(gg$grad[[2]]$coef[2, 1, 2], (gw(Lp)$loss - gw(Lm)$loss) / (2 * e), tolerance = 1e-5)
+  expect_error(fw(c(0.1, 0.2, 0.3)), "length 1")
   # the Cox task ignores it
   cox <- kan_init_cpp(c(2L, 1L), 4L, 3L, 0.3, -2, 2, 3L)
   expect_equal(kan_loss_grad_cpp(cox, X, cbind(d$time, d$status), 3L, 0, 1, 1, 1L,
@@ -197,12 +207,21 @@ test_that("the time-varying penalty removes spurious time-varying effects", {
   d$x3 <- runif(nrow(d), -1, 1)
   tt <- exp(stats::quantile(log(d$time[d$status == 1]), c(0.05, 0.5, 0.95)))
   spread <- function(fit, v) diff(range(kaneffect(fit, v, times = tt, type = "ame")$ame))
-  f0 <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, df = 3, tve.df = 2)
-  f1 <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, df = 3, tve.df = 2, tve.penalty = 0.05)
+  f0 <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, tve.penalty = 0)
+  f1 <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, tve.penalty = 0.05)
+  f2 <- fpkan(survival::Surv(time, status) ~ x1 + x2 + x3, d, tve.penalty = 0.05, tve.adaptive = 2)
   expect_lt(spread(f1, "x3"), 0.1)
   expect_lt(spread(f1, "x3"), spread(f0, "x3"))
   expect_gt(spread(f1, "x2"), 0.5)
+  # the adaptive penalty keeps more of the real time-varying effect
+  expect_null(f1$tve_weights)
+  expect_length(f2$tve_weights, 3)
+  expect_lt(f2$tve_weights[2], min(f2$tve_weights[-2]))
+  expect_lt(spread(f2, "x3"), 0.1)
+  expect_gt(spread(f2, "x2"), spread(f1, "x2"))
+  expect_output(print(f2), "adaptive, gamma 2")
   expect_error(fpkan(survival::Surv(time, status) ~ x1, d, tve.penalty = -1), "non-negative")
+  expect_error(fpkan(survival::Surv(time, status) ~ x1, d, tve.adaptive = -1), "non-negative")
 })
 
 test_that("bootfpkan gives percentile intervals for predictions and effects", {

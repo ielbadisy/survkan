@@ -29,11 +29,11 @@ kan_bspline_cpp <- function(knots, k, x) {
     .Call(`_survkan_kan_bspline_cpp`, knots, k, x)
 }
 
-kan_loss_grad_cpp <- function(layers, X, Y, task, lam, mu1, mu2, threads, head = as.numeric( c()), smooth = 0.0, tve = 0.0) {
+kan_loss_grad_cpp <- function(layers, X, Y, task, lam, mu1, mu2, threads, head = as.numeric( c()), smooth = 0.0, tve = as.numeric( c(0.0))) {
     .Call(`_survkan_kan_loss_grad_cpp`, layers, X, Y, task, lam, mu1, mu2, threads, head, smooth, tve)
 }
 
-kan_train_cpp <- function(layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads, head = as.numeric( c()), smooth = 0.0, tve = 0.0) {
+kan_train_cpp <- function(layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads, head = as.numeric( c()), smooth = 0.0, tve = as.numeric( c(0.0))) {
     .Call(`_survkan_kan_train_cpp`, layers, X, Y, Xval, Yval, task, epochs, batch_size, lr, lam, mu1, mu2, grid_update, grid_eps, early_stopping, patience, min_delta, min_epochs, lr_schedule, seed, verbose, threads, head, smooth, tve)
 }
 
