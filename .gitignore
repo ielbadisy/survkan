@@ -9,3 +9,16 @@ bench/fpkan/results/*.rds
 bench/fpkan/results/*.log
 /doc/
 /Meta/
+bench/fpkan/results/old/
+/paper/*
+!/paper/R/
+!/paper/manuscript/
+!/paper/theory/
+!/paper/refs/
+/paper/manuscript/*
+!/paper/manuscript/fpkan-manuscript.tex
+!/paper/manuscript/build.sh
+/paper/theory/*
+!/paper/theory/fpkan-theory.tex
+/paper/refs/*
+!/paper/refs/refs.bib
