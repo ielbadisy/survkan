@@ -22,7 +22,7 @@
 \title{FP-KAN: theory, definitions, and formulas\\[4pt]
 \large Working document for the Statistics in Medicine manuscript}
 \author{Imad El Badisy}
-\date{Draft of 30 September 2026}
+\date{Revised 13 October 2026}
 
 \begin{document}
 \maketitle
@@ -34,7 +34,7 @@ parametric Kolmogorov-Arnold network (FP-KAN) implemented in the R package \text
 Royston-Parmar flexible parametric survival model: the network replaces the linear covariate
 terms on the scale of a transformed survival function, while time enters through restricted
 cubic splines of log time. The likelihood is available in closed form, the Royston-Parmar
-model is recovered exactly when the network edges are linear, time-varying effects are
+model is contained in the network with linear edges, time-varying effects are
 structured per covariate and can be shrunk toward proportionality with a group lasso, and
 covariate effects are summarized by a time-indexed average marginal effect with bootstrap
 intervals. Each statement is tied to the corresponding code path so that the manuscript can
@@ -245,58 +245,96 @@ $\rcs_0$ and time-varying spline $\rcs_K$ for a covariate set $\mathcal T$ is
 With $\mathcal T=\emptyset$ it is the proportional (PH on the hazard scale) RP model.
 \end{definition}
 
-\begin{proposition}[Exact nesting]\label{prop:nesting}
-Consider an FP-KAN with no hidden layer and linear edges, i.e.\ $w_{b}=0$ and spline
-coefficients $c_{k,j,b}=\theta_{k,j}\,\xi_b$ so that, by \eqref{eq:marsden},
-$\phi_{k,j}(x)=\theta_{k,j}\,x$ on the grid range, and with zero biases $\beta_k=0$ on the
-time-varying outputs $k\ge1$ (as in the warm start of Section~\ref{sec:warm}). Then:
+\begin{definition}[Linear FP-KAN]\label{def:linear}
+A linear FP-KAN is a network with no hidden layer whose edges are linear on a common grid
+covering all inputs: $w_b=0$, $w_s=1$ and $\bm c_{k,j}=\theta_{k,j}\bm\xi$, so that, by
+\eqref{eq:marsden}, $\phi_{k,j}(x)=\theta_{k,j}x$ on the grid range. The output biases
+$\beta_0,\dots,\beta_K$ are free. We write $\mathcal M_{\rm lin}$ for the set of predictors
+\eqref{eq:eta} it generates, and $\mathcal M_{\rm RP}(\bm c)$ for the set of RP predictors
+\eqref{eq:rp} with $\mathcal T=\{1,\dots,p\}$ fitted to the covariates centered at
+$\bm c\in\R^p$, i.e.\ with $x_j$ replaced by $x_j-c_j$.
+\end{definition}
+
+The RP model with time-varying effects is not location invariant: centering $x_j$ at $c_j$ adds
+the time-only term $-c_j\rcs_K(\log t)^{\top}\bm\delta_j$, which lies in the baseline span
+$\{1,\rcs_0\}$ only when the time-varying knots are nested in the baseline knots. Fits on raw and
+on centered covariates therefore differ in general (with the default knots, $\texttt{df}=3$ and
+$\texttt{tve.df}=2$, the interior knots are the event log-time centiles $\{1/3,2/3\}$ and
+$\{1/2\}$, which are not nested).
+
+\begin{lemma}[Nested spline spaces]\label{lem:nested}
+If every knot of $\rcs_K$ is a knot of $\rcs_0$, then
+$\operatorname{span}\{1,\rcs_K\}\subseteq\operatorname{span}\{1,\rcs_0\}$.
+\end{lemma}
+\begin{proof}
+$\operatorname{span}\{1,\rcs\}$ is the space of natural cubic splines with the given knots
+(cubic between knots, twice continuously differentiable, linear beyond the boundary knots)
+\citep{royston2002}. Both bases use the same boundary knots, the extreme event log-times. A natural
+cubic spline on a knot set is a natural cubic spline on any superset with the same boundary knots.
+\end{proof}
+
+\begin{proposition}[Nesting of the RP model]\label{prop:nesting}
 \begin{enumerate}[label=(\roman*)]
-\item with $K=0$, the set of predictors \eqref{eq:eta} equals the proportional RP model
-\eqref{eq:rp} with $\mathcal T=\emptyset$;
-\item with $K\ge1$, it equals the RP model \eqref{eq:rp} with all covariates time-varying,
-$\mathcal T=\{1,\dots,p\}$, the same knots, and the same $\texttt{df}$ and $\texttt{tve.df}$;
-\item the FP-KAN likelihood (Section~\ref{sec:lik}) then coincides with the RP full likelihood,
-so the maximizers coincide.
+\item With $K=0$, $\mathcal M_{\rm lin}$ equals the proportional RP model \eqref{eq:rp} with
+$\mathcal T=\emptyset$, which is location invariant.
+\item With $K\ge1$,
+\[
+\mathcal M_{\rm lin}=\mathcal M_{\rm RP}(\bm 0)\oplus\operatorname{span}\{B_{K,1}(\log t),\dots,B_{K,K}(\log t)\},
+\]
+the RP model with all covariates time-varying whose baseline is enlarged to
+$\operatorname{span}\{1,\rcs_0\}+\operatorname{span}\{\rcs_K\}$. In particular
+$\mathcal M_{\rm RP}(\bm c)\subseteq\mathcal M_{\rm lin}$ for every centering $\bm c$, and
+$\mathcal M_{\rm lin}$ is invariant to affine recoding of each covariate.
+\item If the knots of $\rcs_K$ are nested in those of $\rcs_0$ (for instance $\texttt{tve.df}=1$,
+or $\texttt{df}=4$ with $\texttt{tve.df}=2$), then $\mathcal M_{\rm lin}=\mathcal M_{\rm RP}(\bm c)$ for
+every $\bm c$.
+\item On a common predictor the FP-KAN and RP log-likelihoods coincide as long as the barrier and the
+monotonicity penalty are inactive, i.e.\ $\eta'>\varepsilon$ at all exit and monitor times. Then
+$\max_{\mathcal M_{\rm lin}}\ell\ge\max_{\mathcal M_{\rm RP}(\bm c)}\ell$ for every $\bm c$, with
+equality under (iii), and the maximizers coincide under (iii).
 \end{enumerate}
 \end{proposition}
 \begin{proof}
-(i) With linear edges $f_0(\bm x)=\beta_0+\bm\theta_0^{\top}\bm x$, and
-$\bm B_0^{\top}\bm\gamma$ spans $\{1,\rcs_0\}$ by Lemma~\ref{lem:span}(i); the constant
-$\beta_0$ is absorbed in the intercept. (ii) Write
-$B_{K,k}(s)=a_k+\rcs_K(s)^{\top}\bm m_k$, with $a_k$ a constant. Then, since $\beta_k=0$,
+With linear edges, $f_0(\bm x)=\beta_0+\bm\theta_0^{\top}\bm x$ and $f_k(\bm x)=\beta_k+\bm\theta_k^{\top}\bm x$.
+(i) $\bm B_0^{\top}\bm\gamma$ spans $\{1,\rcs_0\}$ by Lemma~\ref{lem:span}(i) and $\beta_0$ is
+absorbed in the intercept; recentering $\bm x$ only moves a constant into the intercept.
+(ii) Write $B_{K,k}(s)=a_k+\rcs_K(s)^{\top}\bm m_k$, with $a_k$ a constant. Then
 \[
-\sum_{k=1}^{K} f_k(\bm x)B_{K,k}(s) = \bm x^{\top}\Big(\sum_k a_k\bm\theta_k\Big)
+\sum_{k=1}^{K} f_k(\bm x)B_{K,k}(s) = \sum_k\beta_kB_{K,k}(s)+\bm x^{\top}\Big(\sum_k a_k\bm\theta_k\Big)
 + \sum_{j=1}^{p} x_j\,\rcs_K(s)^{\top}\big(M\bm\theta_{\cdot j}\big),\qquad M=[\bm m_1,\dots,\bm m_K].
 \]
-The first term is linear in $\bm x$ and is absorbed in $\bm x^{\top}\bm\beta$ through $\bm\theta_0$.
+The second term is linear in $\bm x$ and is absorbed in $\bm x^{\top}\bm\beta$ through $\bm\theta_0$.
 Since $M$ is invertible (Lemma~\ref{lem:span}(ii)), $\bm\delta_j=M\bm\theta_{\cdot j}$ ranges over
-all of $\R^K$ as $\bm\theta_{\cdot j}$ does, and the map is one to one. (iii) Both models are fitted by the
-full likelihood \eqref{eq:loglik}, whose value depends on the parameters only through $\eta$
-and $\eta'$.
+$\R^K$ one to one, which gives $\mathcal M_{\rm RP}(\bm 0)$; the first term ranges over
+$\operatorname{span}\{B_{K,k}\}$ independently. For a centering $\bm c$, the RP predictor equals one in
+$\mathcal M_{\rm RP}(\bm 0)$ plus $-\sum_jc_j\rcs_K(s)^{\top}\bm\delta_j$ and a constant; by
+Lemma~\ref{lem:span}(ii) the time-only term is a constant plus an element of
+$\operatorname{span}\{B_{K,k}\}$, so it is generated by $\beta_0,\dots,\beta_K$. The same argument with a
+rescaling of $\bm\theta_{\cdot j}$ gives affine invariance.
+(iii) By Lemmas~\ref{lem:span} and \ref{lem:nested}, $\operatorname{span}\{B_{K,k}\}\subseteq\operatorname{span}\bm B_0$,
+so the direct sum in (ii) adds nothing and $\mathcal M_{\rm lin}=\mathcal M_{\rm RP}(\bm 0)$; the centering
+terms of (ii) lie in the baseline span, so every $\mathcal M_{\rm RP}(\bm c)$ is the same set.
+(iv) Both likelihoods depend on the parameters only through $\eta$ and $\eta'$; with the barrier and
+penalty inactive \eqref{eq:loglik} is evaluated exactly, and the inequality follows from the inclusion in (ii).
 \end{proof}
-
-\begin{remark}[Output biases]
-When the biases $\beta_k$ of the time-varying outputs are free, as during stochastic training,
-the model also contains the time-only terms $\sum_k\beta_kB_{K,k}(\log t)$, so the baseline is
-the RCS on the union of the baseline and time-varying knots. The linear FP-KAN is then a
-slight enlargement of the RP-TVE model, which it still contains ($\beta_k=0$).
-\end{remark}
 
 \begin{remark}
 Proposition~\ref{prop:nesting} holds on the grid range of each edge. The linear warm start
-(Section~\ref{sec:warm}) sets the grid to the range of the training inputs; outside it the
-B-splines vanish and the edge reduces to $w_b\silu(x)$. This matches the usual caution about
-extrapolating spline models. The package tests check the proposition numerically against
-\texttt{rpsurv}: with the \texttt{rpsurv} coefficients plugged into linear edges, the FP-KAN
-log-likelihood equals the RP-TVE log-likelihood on all three scales (tolerance $10^{-8}$), and
-\texttt{fpkan(..., tve.df = 0, epochs = 0)} returns the proportional RP maximum likelihood fit
-(log-likelihood and predicted survival agree).
+(Section~\ref{sec:warm}) uses one grid spanning the range of all standardized training inputs; outside it the
+B-splines vanish and the edge reduces to $w_b\silu(x)$, the usual caution about extrapolating
+spline models. The package tests check the proposition numerically against \texttt{rpsurv}:
+(a) with \texttt{rpsurv} coefficients plugged into linear edges, the FP-KAN log-likelihood equals the
+RP-TVE log-likelihood on all three scales (tolerance $10^{-8}$); (b)
+\texttt{fpkan(..., tve.df = 0, epochs = 0)} returns the proportional RP maximum likelihood fit;
+(c) with nested knots ($\texttt{df}=4$, $\texttt{tve.df}=2$) the warm start equals the RP-TVE maximum
+likelihood fit, and with the default knots its log-likelihood is at least that of the RP-TVE fits on raw
+and on centered covariates.
 \end{remark}
 
-\begin{corollary}
-Every RP model with all covariates proportional or all time-varying is a member of the
-FP-KAN family with $L=1$, and the penalized FP-KAN fit shrinks toward it as the smoothness
-parameter grows (Proposition~\ref{prop:nullspace}).
+\begin{corollary}\label{cor:subset}
+For any subset $\mathcal T$ of time-varying covariates and any centering, the RP model is contained in
+the FP-KAN family with $L=1$: set $\bm\theta_{\cdot j}=\bm 0$ for $j\notin\mathcal T$. Penalized fits
+shrink toward $\mathcal M_{\rm lin}$ as the smoothness parameter grows (Proposition~\ref{prop:nullspace}).
 \end{corollary}
 
 %======================================================================
@@ -376,21 +414,33 @@ $\bm c$ against $w_s$, and the base weight is penalized so the nonlinear $\silu$
 The default is $\lambda_s = 1/D_{\rm train}$, the reciprocal of the number of training events.
 
 \begin{proposition}[Null space]\label{prop:nullspace}
-On a uniform grid, $P_s=0$ for an edge if and only if the edge is linear on its grid range.
-Hence, for a network with no hidden layer, the null space of $P_s$ is exactly the linear RP model
-of Proposition~\ref{prop:nesting}, and as $\lambda_s\to\infty$ the penalized fit tends to the
-maximum-likelihood linear RP fit.
+(i) On a uniform grid, $P_s=0$ for an edge if and only if the edge is affine on its grid range.
+(ii) For a network with no hidden layer, the set of predictors with $P_s=0$ is $\mathcal M_{\rm lin}$
+(Definition~\ref{def:linear}); the constants of affine edges are absorbed in the output biases.
+(iii) Let $F=\mathcal L_{\rm data}+P_{\rm tve}$ (with $\lambda=0$), assume $F$ is bounded below, and let
+$\hat{\bm\vartheta}_{\lambda_s}$ be global minimizers of \eqref{eq:objective}. If
+$\hat{\bm\vartheta}_{\lambda_s}$ stays bounded as $\lambda_s\to\infty$, every limit point minimizes $F$ over
+$\mathcal M_{\rm lin}$, that is, it is the $P_{\rm tve}$-penalized linear fit (the warm start of
+Section~\ref{sec:warm}); with $\tau=0$ it is the maximum likelihood fit on $\mathcal M_{\rm lin}$.
 \end{proposition}
 \begin{proof}
-$P_s=0$ iff $w_b=0$ and $w_s\Delta^2\bm c=\bm 0$, i.e.\ $w_s\bm c$ is an affine sequence
+(i) $P_s=0$ iff $w_b=0$ and $w_s\Delta^2\bm c=\bm 0$, i.e.\ $w_s\bm c$ is an affine sequence
 $c_b=\alpha+\beta b$. On a uniform grid the Greville abscissae are equally spaced,
 $\xi_b=\xi_1+(b-1)\delta$, so $w_s\bm c$ is an affine function of $\xi_b$ and by \eqref{eq:marsden}
-the edge is affine in $x$. The converse follows from the same identity. The limit statement
-follows because the penalized minimizers converge to minimizers of the data loss over the null
-space.
+the edge is affine in $x$. Conversely, an affine edge has $w_b=0$, because $\silu$ is not a polynomial
+on any interval and so not in the spline space, and its spline coefficients are affine in $\xi_b$ by
+\eqref{eq:marsden} and the linear independence of the B-splines on $[a,b]$.
+(ii) Write each affine edge as $\theta_{k,j}x+\alpha_{k,j}$ and move $\sum_j\alpha_{k,j}$ into $\beta_k$.
+(iii) Let $\bm\vartheta^\ast$ minimize $F$ over $\{P_s=0\}$. Optimality gives
+$F(\hat{\bm\vartheta}_{\lambda_s})+\lambda_sP_s(\hat{\bm\vartheta}_{\lambda_s})\le F(\bm\vartheta^\ast)$, so
+$P_s(\hat{\bm\vartheta}_{\lambda_s})\le\{F(\bm\vartheta^\ast)-\inf F\}/\lambda_s\to0$ and
+$F(\hat{\bm\vartheta}_{\lambda_s})\le F(\bm\vartheta^\ast)$. At a limit point $\bar{\bm\vartheta}$, continuity gives
+$P_s(\bar{\bm\vartheta})=0$ and $F(\bar{\bm\vartheta})\le F(\bm\vartheta^\ast)$.
 \end{proof}
-The uniform grid is the FP-KAN default ($\epsilon_g=1$) for this reason. With a quantile grid
-the null space is the set of edges that are piecewise linear on the grid.
+The statement concerns global minimizers; the objective is not convex in $(w_s,\bm c)$ and Adam
+returns a local solution. The uniform grid is the FP-KAN default ($\epsilon_g=1$) for (i). With a
+quantile grid, $\Delta^2\bm c=\bm 0$ gives $\alpha+\beta\sum_b bB_b(x)$, a monotone cubic spline that is
+not linear in $x$, so shrinkage would be toward a grid-dependent shape rather than toward the RP model.
 
 \subsection{Group lasso on time-varying effects}\label{sec:tve}
 In the last layer, the edges from input $j$ into the outputs $k=1,\dots,K$ form the time-varying
@@ -405,17 +455,27 @@ time-varying part at once and leaves its proportional part ($k=0$) unpenalized. 
 $10^{-8}$ makes the penalty differentiable at zero. The default is $\tau_j=\tau=0.03$.
 
 \begin{proposition}[Group lasso in the linear parameterization]\label{prop:grouplasso}
-Under the linear parameterization of Proposition~\ref{prop:nesting}
-($w_b=0$, $w_s=1$, $\bm c_{k,j}=\theta_{k,j}\bm\xi$ with a common grid for all inputs),
+For a linear FP-KAN (Definition~\ref{def:linear}),
 \[
-P_{\rm tve} = \|\bm\xi\|\sum_{j=1}^{p}\tau_j\,\big\|\bm\theta_{\cdot j}\big\|_2 + O(10^{-8}),\qquad \bm\theta_{\cdot j}=(\theta_{1,j},\dots,\theta_{K,j}),
+P_{\rm tve} = \|\bm\xi\|\sum_{j=1}^{p}\tau_j\,\big\|\bm\theta_{\cdot j}\big\|_2 + r,\qquad 0\le r\le 10^{-4}\sum_{j=1}^p\tau_j,
+\qquad \bm\theta_{\cdot j}=(\theta_{1,j},\dots,\theta_{K,j}),
 \]
-which is the group lasso on the time-varying coefficients of the RP model, with group
-weights $\tau_j\|\bm\xi\|$. Setting $\bm\theta_{\cdot j}=\bm 0$ makes covariate $j$ proportional.
+which is the group lasso on the time-varying coefficients $\bm\delta_j=M\bm\theta_{\cdot j}$ of the RP model
+in the orthonormal time basis, with a common group weight factor $\|\bm\xi\|$. Setting
+$\bm\theta_{\cdot j}=\bm 0$ makes covariate $j$ proportional. The output biases are not penalized.
 \end{proposition}
 \begin{proof}
-Substitute $e_{k,j}=\theta_{k,j}^2\|\bm\xi\|^2$ in \eqref{eq:ptve}.
+Substitute $e_{k,j}=\theta_{k,j}^2\|\bm\xi\|^2$ in \eqref{eq:ptve} and use
+$0\le(a^2+10^{-8})^{1/2}-a\le10^{-4}$ for $a\ge0$.
 \end{proof}
+
+\begin{remark}[Grid dependence]
+The penalty acts on spline coefficients, whose size for a given function scales with the grid.
+The warm start uses one grid for all standardized inputs, so the factor $\|\bm\xi\|$ is common. After
+the grid updates of training (Section~\ref{sec:grid}) each input has its own grid spanning its current
+range, and the implied group weights become $\tau_j\|\bm\xi_j\|$, larger for inputs with a wide range,
+for example because of outliers.
+\end{remark}
 
 \begin{remark}
 The optimizers used (BFGS for the warm start, Adam for training) are not proximal, and the
@@ -425,12 +485,14 @@ $\mathrm{AME}_j(t)$ over $t$) rather than from exact zeros.
 \end{remark}
 
 \paragraph{Adaptive weights.} Following \citet{wang2008}, adaptive weights come from a pilot fit:
-the unpenalized linear RP-TVE fit $\tilde{\bm\vartheta}$ (Section~\ref{sec:warm}) gives, for each
+the unpenalized linear fit $\tilde{\bm\vartheta}$ ($\tau=0$) (Section~\ref{sec:warm}) gives, for each
 input, $\|\tilde{\bm c}_{\cdot j}\|$, the norm of its time-varying spline coefficients, and
 \begin{equation}\label{eq:adaptive}
 \tau_j = \tau\big/\max\big(\|\tilde{\bm c}_{\cdot j}\|,10^{-3}\big)^{\nu},\qquad \nu\ge0,
 \end{equation}
-with $\nu=\texttt{tve.adaptive}$ ($\nu=0$ is the plain group lasso). Covariates with a small
+with $\nu=\texttt{tve.adaptive}$ ($\nu=0$ is the plain group lasso). On the common warm-start grid
+$\|\tilde{\bm c}_{\cdot j}\|=\|\bm\xi\|\,\|\tilde{\bm\theta}_{\cdot j}\|$, so \eqref{eq:adaptive} is the
+adaptive group lasso of \citet{wang2008} on $\bm\theta$ with $\tau$ rescaled by $\|\bm\xi\|^{-\nu}$. Covariates with a small
 pilot time-varying effect receive a heavier penalty. Adaptive weights are used only for the
 additive network, where inputs are covariates.
 
@@ -445,10 +507,13 @@ to $\bm\gamma$ through $T_0^{-1}$. Network coefficients are initialized with sma
 (\texttt{noise\_scale} $=0.1$) on the grid $[-2,2]$, and the base weights of the last layer start at
 zero.
 
-With the warm start (default), a one-layer network with linear edges
-($\bm c_{k,j}=\theta_{k,j}\bm\xi$, $w_b=0$, $w_s=1$) is fitted on the same penalized objective
-(data loss plus $P_{\rm tve}$) by BFGS over $(\bm\gamma,\bm\theta)$. By
-Proposition~\ref{prop:nesting} this is the (group-penalized) RP maximum likelihood fit. For the
+With the warm start (default), a linear FP-KAN (Definition~\ref{def:linear}, one grid spanning all
+standardized inputs) is fitted on the same penalized objective (data loss plus $P_{\rm tve}$) by BFGS
+over $(\bm\gamma,\beta_1,\dots,\beta_K,\bm\theta)$; $\beta_0$ is redundant with the baseline intercept and
+stays at zero. By Proposition~\ref{prop:nesting} this is the (group-penalized) maximum likelihood fit on
+$\mathcal M_{\rm lin}$, which contains the RP-TVE fit for any centering of the covariates and equals it
+when the knots are nested. Without the free biases $\beta_k$ the warm start would be the RP-TVE fit on
+the standardized covariates only, a different model from the RP-TVE fit on the original scale. For the
 additive network it is the starting network; for networks with hidden layers only its baseline
 $\bm\gamma$ is used.
 
@@ -463,8 +528,8 @@ A random fraction (default 20\%) of the rows is held out. After each epoch the v
 loss $\mathcal L_{\rm data}$ is computed; training stops when it has not improved by more than
 $10^{-6}$ for 30 epochs (after at least 20 epochs), and the parameters of the best epoch are
 restored. For the additive network with a warm start, if no epoch improves on the validation loss
-of the warm start, the warm start (the linear RP fit) is returned. FP-KAN therefore falls back to
-the RP model when the data do not support departures from it.
+of the warm start, the warm start (the linear fit) is returned. FP-KAN therefore falls back to
+the linear RP-type model when the data do not support departures from it.
 
 \subsection{Tuning by cross-validated deviance}\label{sec:tune}
 \texttt{tunefpkan()} selects $(\lambda_s,\texttt{tve.df},\tau)$ over a grid by $V$-fold
@@ -499,7 +564,7 @@ with truncation error $O(h^2)$.
 \begin{proposition}[Reduction to RP time-varying coefficients]\label{prop:ame}
 In the additive model \eqref{eq:additive},
 $\mathrm{AME}_j(t) = n^{-1}\sum_i\big\{\phi_{0,j}'(x_{ij}) + \sum_k\phi_{k,j}'(x_{ij})B_{K,k}(\log t)\big\}$.
-Under the linear parameterization of Proposition~\ref{prop:nesting}, $\mathrm{AME}_j(t)=
+For a linear FP-KAN (Definition~\ref{def:linear}), $\mathrm{AME}_j(t)=
 \theta_{0,j}+\sum_k\theta_{k,j}B_{K,k}(\log t)$, the time-varying coefficient $\beta_j(t)$ of the
 RP model; with $K=0$ it is the constant log cumulative hazard ratio, which on the hazard scale
 equals the Cox log hazard ratio.
@@ -536,7 +601,9 @@ $1-\alpha$ intervals are the $\alpha/2$ and $1-\alpha/2$ percentiles of $\{\psi(
 The intervals are conditional on the knots and on the tuning parameters; they do not propagate
 the selection of $(\lambda_s,\texttt{tve.df},\tau)$. They reflect sampling variability of the
 penalized fit, including its shrinkage, and are therefore intervals around a regularized target;
-their coverage for the unpenalized truth is a question for the simulation study.
+their coverage for the unpenalized truth is a question for the simulation study. No asymptotic
+validity result is claimed: the estimator is penalized, early stopped and nonconvex, so standard
+bootstrap consistency arguments do not apply directly, and coverage is assessed empirically.
 \end{remark}
 
 %======================================================================
@@ -552,7 +619,7 @@ CoxKAN \citep{knottenbelt2024} & log partial hazard $f(\bm x)$ & not an input (P
 SurvKAN \citep{mastroleo2026} & $\log h(t\mid\bm x)=\mathrm{KAN}(\bm x,t)$ & network input & $H$ by trapezoid rule ($K=50$ points), full likelihood & \\
 KAPLAN-HR \citep{logothetis2026} & $\log h(t\mid\bm x)$ jointly in $(\bm x,t)$ & network input & $H$ by numerical integration & additive GAM (one layer)\\
 KAN-AFT \citep{kanaft2025} & $\log T = f(\bm x)+\varepsilon$ & outcome scale & censoring-adjusted losses (Buckley-James, IPCW, ...) & linear AFT\\
-FP-KAN (this work) & $\ell\{S(t\mid\bm x)\}$ & RCS of $\log t$, per-covariate outputs & closed-form full likelihood, left truncation & RP PH and RP-TVE\\
+FP-KAN (this work) & $\ell\{S(t\mid\bm x)\}$ & RCS of $\log t$, per-covariate outputs & closed-form full likelihood, left truncation & RP PH and RP-TVE (any $\mathcal T$)\\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -560,8 +627,9 @@ FP-KAN (this work) & $\ell\{S(t\mid\bm x)\}$ & RCS of $\log t$, per-covariate ou
 The distinguishing features of FP-KAN are:
 (a) a closed-form likelihood with no quadrature, because the cumulative scale is modeled and the
 hazard follows analytically \eqref{eq:hazard};
-(b) exact nesting of the Royston-Parmar proportional and time-varying models
-(Proposition~\ref{prop:nesting}), with the smoothness penalty shrinking toward them
+(b) nesting of the Royston-Parmar proportional and time-varying models for any subset of
+time-varying covariates and any centering, exact when the knots are nested
+(Proposition~\ref{prop:nesting}, Corollary~\ref{cor:subset}), with the smoothness penalty shrinking toward them
 (Proposition~\ref{prop:nullspace}) and a fallback to them when training does not improve on the
 warm start;
 (c) time-varying effects structured per covariate, as a varying-coefficient surface
@@ -590,7 +658,7 @@ Log-likelihood \eqref{eq:loglik}, barrier, $\rho$, $\varepsilon$ & \texttt{fp\_l
 Monitor times & \texttt{fp\_prepare()}\\
 $P_s$ \eqref{eq:psmooth}, $P_{\rm tve}$ \eqref{eq:ptve} & \texttt{smooth\_value\_grad()}, \texttt{tve\_value\_grad()}\\
 Adaptive weights \eqref{eq:adaptive} & \texttt{fp\_adaptive\_weights()}\\
-Warm start, fallback & \texttt{fp\_start\_head()}, \texttt{fp\_linear\_start()}, \texttt{fp\_train()}\\
+Warm start (free TVE biases), fallback & \texttt{fp\_start\_head()}, \texttt{fp\_linear\_start()}, \texttt{fp\_train()}\\
 Grid update & \texttt{layer\_regrid()} (\texttt{src/kan.cpp})\\
 CV deviance \eqref{eq:cvdev} & \texttt{tunefpkan()}\\
 $\eta$, $\eta'$, predictions & \texttt{fp\_eta()}, \texttt{predict.fpkan()}\\
