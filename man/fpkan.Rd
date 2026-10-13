@@ -87,8 +87,10 @@ covariate's time-varying effect.}
 \item{warm_start}{If \code{TRUE}, the network starts at the linear
 Royston-Parmar fit (obtained on the same likelihood) instead of at a
 random initialization; the additive network then keeps that fit when no
-training epoch improves its validation loss. With hidden layers only the
-baseline is warm-started.}
+training epoch improves its validation loss. The time-varying outputs
+keep free biases, so this fit contains the Royston-Parmar model with
+time-varying effects whatever the centering of the covariates. With
+hidden layers only the baseline is warm-started.}
 
 \item{grid}{Number of spline grid intervals. A vector, e.g.
 \code{c(5, 10, 20)}, trains in stages and extends the grid between stages by

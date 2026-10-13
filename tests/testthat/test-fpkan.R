@@ -148,6 +148,29 @@ test_that("the warm start is the Royston-Parmar maximum likelihood fit", {
                matrix(p$est, 4, 2, byrow = TRUE), tolerance = 1e-5, ignore_attr = TRUE)
 })
 
+test_that("the warm start contains the time-varying Royston-Parmar fit for any centering", {
+  skip_if_not_installed("survival")
+  skip_if_not_installed("rpsurv")
+  d <- survival::veteran
+  dc <- d
+  dc$age <- d$age - mean(d$age)
+  dc$karno <- d$karno - mean(d$karno)
+  f <- survival::Surv(time, status) ~ age + karno
+  ll <- function(fit) -nrow(d) * fp_val_loss(fit$layers, fit$train$x, fit$train$y, fit$task_code, fit$head, 1L)
+  rp <- function(data, df, tdf, sc) {
+    rpsurv::rpsurv(f, data, df = df, tve = c("age", "karno"), tve.df = tdf, scale = sc)$loglik
+  }
+  fp <- function(df, tdf, sc) {
+    ll(fpkan(f, d, df = df, tve.df = tdf, tve.penalty = 0, scale = sc, epochs = 0,
+             validation = 0, early_stopping = FALSE))
+  }
+  # time-varying knots nested in the baseline knots: the same model
+  for (sc in c("hazard", "odds")) expect_equal(fp(4, 2, sc), rp(d, 4, 2, sc), tolerance = 1e-6)
+  # default knots (not nested): RP-TVE depends on the centering, FP-KAN contains every version
+  expect_gt(abs(rp(d, 3, 2, "hazard") - rp(dc, 3, 2, "hazard")), 1e-3)
+  expect_gte(fp(3, 2, "hazard"), max(rp(d, 3, 2, "hazard"), rp(dc, 3, 2, "hazard")) - 1e-6)
+})
+
 test_that("tunefpkan cross-validates smoothness and proportionality", {
   skip_if_not_installed("survival")
   d <- fp_sim(300, seed = 5)

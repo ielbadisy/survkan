@@ -190,8 +190,10 @@ fp_km <- function(time, status) {
 #' @param warm_start If `TRUE`, the network starts at the linear
 #'   Royston-Parmar fit (obtained on the same likelihood) instead of at a
 #'   random initialization; the additive network then keeps that fit when no
-#'   training epoch improves its validation loss. With hidden layers only the
-#'   baseline is warm-started.
+#'   training epoch improves its validation loss. The time-varying outputs
+#'   keep free biases, so this fit contains the Royston-Parmar model with
+#'   time-varying effects whatever the centering of the covariates. With
+#'   hidden layers only the baseline is warm-started.
 #' @param grid_eps Weight of the uniform grid when the spline grids are
 #'   updated; the default `1` keeps them uniform, as the smoothness penalty
 #'   assumes.
@@ -292,7 +294,11 @@ fp_settings <- function(epochs, batch_size, lr, lambda, mu1, mu2, grid_update, g
 
 # Linear Royston-Parmar fit on the network's own likelihood: one layer whose
 # edges are linear splines (coefficients theta * Greville abscissae, no silu
-# term), optimized over (head, theta) by BFGS. Returns that layer and head.
+# term), optimized over (head, theta, time-varying output biases) by BFGS.
+# The free biases add the time-only terms sum_k beta_k B_Kk(log t), so the fit
+# contains the RP model with time-varying effects for any centering of the
+# covariates (that model is not location invariant when the time-varying knots
+# are not nested in the baseline knots). Returns that layer and head.
 fp_linear_start <- function(X, Y, task_code, head, nout, G, k, threads, tve = 0) {
   lo <- min(X); hi <- max(X)
   if (hi - lo < 1e-8) hi <- lo + 1
@@ -305,8 +311,10 @@ fp_linear_start <- function(X, Y, task_code, head, nout, G, k, threads, tve = 0)
   }, numeric(nb))
   xi <- matrix(xi, nb, ncol(X))
   p0 <- length(head)
-  set_theta <- function(theta) {
-    th <- matrix(theta, nout, ncol(X))
+  nk <- nout - 1L
+  set_par <- function(par) {
+    if (nk > 0L) L$bias[-1] <- par[p0 + seq_len(nk)]
+    th <- matrix(par[-seq_len(p0 + nk)], nout, ncol(X))
     for (i in seq_len(ncol(X))) L$coef[, , i] <- outer(th[, i], xi[, i])
     L
   }
@@ -314,7 +322,7 @@ fp_linear_start <- function(X, Y, task_code, head, nout, G, k, threads, tve = 0)
   eval_at <- function(par) {
     if (!identical(memo$par, par)) {
       memo$par <- par
-      memo$res <- kan_loss_grad_cpp(list(set_theta(par[-seq_len(p0)])), X, Y, task_code,
+      memo$res <- kan_loss_grad_cpp(list(set_par(par)), X, Y, task_code,
                                     0, 1, 1, threads, par[seq_len(p0)], tve = tve)
     }
     memo$res
@@ -325,11 +333,11 @@ fp_linear_start <- function(X, Y, task_code, head, nout, G, k, threads, tve = 0)
     gc <- g$grad[[1]]$coef
     gt <- vapply(seq_len(ncol(X)), function(i) as.vector(matrix(gc[, , i], nout, nb) %*% xi[, i]),
                  numeric(nout))
-    c(g$grad_head, as.vector(matrix(gt, nout, ncol(X))))
+    c(g$grad_head, g$grad[[1]]$bias[-1], as.vector(matrix(gt, nout, ncol(X))))
   }
-  opt <- stats::optim(c(head, numeric(nout * ncol(X))), fn, gr, method = "BFGS",
+  opt <- stats::optim(c(head, numeric(nk + nout * ncol(X))), fn, gr, method = "BFGS",
                       control = list(maxit = 1000, reltol = 1e-10))
-  list(layer = set_theta(opt$par[-seq_len(p0)]), head = opt$par[seq_len(p0)], loss = opt$value)
+  list(layer = set_par(opt$par), head = opt$par[seq_len(p0)], loss = opt$value)
 }
 
 fp_val_loss <- function(layers, X, Y, task_code, head, threads) {

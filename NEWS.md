@@ -1,3 +1,13 @@
+# survkan 0.7.1
+
+* `fpkan()`: the linear warm start now fits the biases of the time-varying
+  outputs. Before, it was the time-varying Royston-Parmar fit on the
+  standardized covariates, which differs from the fit on the original scale
+  when the time-varying knots are not among the baseline knots (the default
+  `df = 3`, `tve.df = 2`). The warm start and the fallback now contain the
+  time-varying Royston-Parmar fit for any centering of the covariates, and
+  equal it when the knots are nested.
+
 # survkan 0.7.0
 
 * `fpkan()` defaults: `smooth` is now one over the number of training

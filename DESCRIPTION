@@ -1,6 +1,6 @@
 Package: survkan
 Title: Kolmogorov-Arnold Networks for Survival Analysis
-Version: 0.7.0
+Version: 0.7.1
 Authors@R:
     person("Imad", "El Badisy", email = "elbadisyimad@gmail.com", role = c("aut", "cre"))
 Description: Kolmogorov-Arnold networks (KANs), which place a learnable
