@@ -71,15 +71,30 @@ surv_formula <- function(vars) {
   stats::as.formula(paste("Surv(time, status) ~", paste(vars, collapse = " + ")))
 }
 
+# Vectorized RP survival predictions (rows x times): predict.rpsurv() builds the
+# design one row at a time, which dominated the run time; rp_design() is
+# elementwise, so all rows and times go through one matrix product.
 rp_pred <- function(f, dnew, times) {
-  p <- predict(f, newdata = dnew, times = times, type = "survival")
-  matrix(p$est, nrow(dnew), length(times), byrow = TRUE)
+  n <- nrow(dnew)
+  cov <- as.data.frame(dnew)[rep(seq_len(n), each = length(times)), colnames(f$cov_data), drop = FALSE]
+  X <- rpsurv:::rp_design(rep(log(times), n), cov, f$knots, f$tve, f$tve_knots, f$nle,
+                          f$nle_knots)$X
+  matrix(rpsurv:::rp_inv_link(f$scale)(as.numeric(X %*% f$coefficients)), n, length(times),
+         byrow = TRUE)
+}
+
+# Cox survival predictions (rows x times) from one baseline curve:
+# S(t | x) = S_ref(t)^exp(lp(x)), with lp centered as in survfit.coxph().
+cox_pred <- function(f, dnew, times) {
+  S0 <- summary(survfit(f), times = times, extend = TRUE)$surv
+  lp <- predict(f, newdata = as.data.frame(dnew), type = "lp")
+  outer(exp(lp), -log(S0), function(r, h) exp(-h * r))
 }
 
 fitters <- list(
   cox = function(X, time, status, seed) {
     f <- coxph(surv_formula(colnames(X)), data.frame(time, status, X), model = TRUE)
-    function(Xn, times) t(summary(survfit(f, newdata = data.frame(Xn)), times = times, extend = TRUE)$surv)
+    function(Xn, times) cox_pred(f, data.frame(Xn), times)
   },
   rp_ph = function(X, time, status, seed) {
     f <- rpsurv(surv_formula(colnames(X)), data.frame(time, status, X), df = 3)
