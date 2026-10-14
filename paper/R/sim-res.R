@@ -26,7 +26,7 @@ TVE_THRESHOLD <- 0.25  # range of AME_j(t) over t in [1, 8] on the log cumulativ
 A <- readRDS(file.path(res_dir, paste0("simA", tag, ".rds")))
 cat("Censoring:", format(round(range(A$est[A$measure == "cens_rate"]), 3)), "\n")
 pred <- do.call(rbind, lapply(c("mise", "cindex", "ibs", "sec"), function(ms) {
-  s <- summarise_sim(A[A$measure == ms, ], by = c("scenario", "n", "model"),
+  s <- summarise_sim(A[A$measure == ms, ], digits = NULL, by = c("scenario", "n", "model"),
                      measures = list(m = ~ mc_mean(est)))
   cbind(measure = ms, s)
 }))
@@ -51,7 +51,7 @@ write.csv(wide("ibs"), file.path(res_dir, paste0("tab-ibs-wide", tag, ".csv")), 
 # ---- arm A: AME bias, empirical SE, RMSE -------------------------------------
 ame <- A[A$measure == "ame", ]
 ame$err <- ame$est - ame$truth
-ame_tab <- summarise_sim(ame, by = c("scenario", "n", "model", "var", "time"),
+ame_tab <- summarise_sim(ame, digits = NULL, by = c("scenario", "n", "model", "var", "time"),
                          measures = list(bias = ~ mc_mean(err, "bias"), se = ~ emp_se(est),
                                          rmse = ~ calc_rmse(err, 0)))
 write.csv(ame_tab, file.path(res_dir, paste0("tab-ame", tag, ".csv")), row.names = FALSE)
@@ -61,7 +61,7 @@ rng <- A[A$measure == "tve_range" & A$model %in% tve_models, ]
 rng$role <- ifelse(rng$truth > TVE_THRESHOLD, "true TVE (x2)",
                    ifelse(rng$var %in% c("x4", "x5", "x6"), "noise", "proportional signal"))
 rng$detect <- as.numeric(rng$est > TVE_THRESHOLD)
-det <- summarise_sim(rng, by = c("scenario", "n", "model", "role"),
+det <- summarise_sim(rng, digits = NULL, by = c("scenario", "n", "model", "role"),
                      measures = list(d = ~ mc_rate(detect)))
 write.csv(det, file.path(res_dir, paste0("tab-tve-detection", tag, ".csv")), row.names = FALSE)
 
@@ -69,7 +69,8 @@ write.csv(det, file.path(res_dir, paste0("tab-tve-detection", tag, ".csv")), row
 Bf <- file.path(res_dir, paste0("simB", tag, ".rds"))
 if (file.exists(Bf)) {
   B <- readRDS(Bf)
-  cov <- summarise_sim(B, by = c("scenario", "n", "model", "measure", "var", "time"),
+  B$var[is.na(B$var)] <- "none"  # surv0 has no covariate; NA groups would be dropped
+  cov <- summarise_sim(B, digits = NULL, by = c("scenario", "n", "model", "measure", "var", "time"),
                        measures = list(cov = ~ calc_coverage(lower, upper, truth),
                                        width = ~ mc_mean(upper - lower, "width"),
                                        bias = ~ mc_mean(est - truth, "bias")))
