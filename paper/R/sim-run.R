@@ -32,6 +32,7 @@ sim_a <- function(scenario, n) {
   times <- eval_times(te$time, te$status)
   S_true <- true_S(te$X, times, scenario)
   mid <- which.min(abs(times - stats::median(times)))
+  tcal <- stats::quantile(te$time[te$status == 1], CAL_PROBS, names = FALSE)
   Xa <- tr$X[seq_len(min(n, N_AME)), , drop = FALSE]
   ame_times <- sort(unique(c(AME_TIMES, RANGE_TIMES)))
   ia <- match(AME_TIMES, ame_times); ir <- match(RANGE_TIMES, ame_times)
@@ -51,7 +52,16 @@ sim_a <- function(scenario, n) {
     ame <- ame_all[, ia, drop = FALSE]
     rng <- apply(ame_all[, ir, drop = FALSE], 1, function(a) diff(range(a)))
     vars <- paste0("x", seq_len(P))
+    Sc <- tryCatch(unname(as.matrix(predS(te$X, tcal))), error = function(e) NULL)
+    cal <- if (is.null(Sc)) matrix(NA_real_, 2, length(tcal)) else
+      vapply(seq_along(tcal), function(j) tryCatch(calib(te$time, te$status, Sc[, j], tcal[j]),
+                                                   error = function(e) c(NA_real_, NA_real_)),
+             numeric(2))
+    wald <- attr(predS, "tve_p")
     rows[[m]] <- rbind(
+      long(m, "cal_slope", cal[1, ], time = CAL_PROBS),
+      long(m, "ici", cal[2, ], time = CAL_PROBS),
+      if (!is.null(wald)) long(m, "tve_wald_p", unname(wald), var = names(wald)),
       long(m, "mise", mean((S - S_true)^2)),
       long(m, "cindex", harrell_c(te$time, te$status, 1 - S[, mid])),
       long(m, "ibs", ibs(te$time, te$status, S, times)),
