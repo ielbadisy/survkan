@@ -103,7 +103,7 @@ fitters <- list(
   rp_tve = function(X, time, status, seed) {
     f <- rpsurv(surv_formula(colnames(X)), data.frame(time, status, X), df = 3,
                 tve = colnames(X), tve.df = 2)
-    function(Xn, times) rp_pred(f, data.frame(Xn), times)
+    structure(function(Xn, times) rp_pred(f, data.frame(Xn), times), tve_p = tve_wald(f))
   },
   rp_rcs = function(X, time, status, seed) {
     K <- rcs_knots(X); E <- rcs_expand(X, K)
@@ -114,7 +114,8 @@ fitters <- list(
     K <- rcs_knots(X); E <- rcs_expand(X, K)
     f <- rpsurv(surv_formula(colnames(E)), data.frame(time, status, E), df = 3,
                 tve = colnames(X), tve.df = 2)
-    function(Xn, times) rp_pred(f, data.frame(rcs_expand(Xn, K)), times)
+    structure(function(Xn, times) rp_pred(f, data.frame(rcs_expand(Xn, K)), times),
+              tve_p = tve_wald(f))
   },
   coxkan = function(X, time, status, seed) {
     f <- coxkan(surv_formula(colnames(X)), data.frame(time, status, X), hidden = 5, grid = 5,
@@ -155,7 +156,31 @@ est_ame <- function(predS, X, times, h = 0.01) {
 # Rows of the training data over which AME_j(t) is averaged (estimate and truth).
 N_AME <- 500L
 
+# Wald test of each covariate's time-varying terms (all tve.df coefficients = 0)
+# in an RP fit: the conventional detection rule for the RP comparators.
+tve_wald <- function(f) {
+  b <- stats::coef(f); V <- stats::vcov(f)
+  vapply(f$tve, function(v) {
+    i <- grep(paste0("^", v, ":s\\(logt\\)"), names(b))
+    w <- tryCatch(drop(b[i] %*% solve(V[i, i, drop = FALSE], b[i])), error = function(e) NA_real_)
+    stats::pchisq(w, length(i), lower.tail = FALSE)
+  }, numeric(1))
+}
+
 # ---- performance measures -------------------------------------------------------
+# Calibration at t0 (Austin, Harrell and van Klaveren 2020): regress the outcome
+# on the predicted cloglog risk with a Cox model; the slope uses the linear term,
+# the observed risk a 3-df natural spline, and ICI = mean |observed - predicted|.
+calib <- function(time, status, S0, t0) {
+  p <- pmin(pmax(1 - S0, 1e-6), 1 - 1e-6)
+  d <- data.frame(time = time, status = status, cll = log(-log(1 - p)))
+  slope <- unname(stats::coef(coxph(Surv(time, status) ~ cll, data = d))[1])
+  fs <- coxph(Surv(time, status) ~ splines::ns(cll, df = 3), data = d)
+  obs <- 1 - exp(-predict(fs, newdata = transform(d, time = t0, status = 1L), type = "expected"))
+  c(slope = slope, ici = mean(abs(obs - p)))
+}
+CAL_PROBS <- c(0.25, 0.5, 0.75)
+
 harrell_c <- function(time, status, risk) {
   survival::concordance(Surv(time, status) ~ risk, reverse = TRUE)$concordance
 }
