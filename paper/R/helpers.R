@@ -173,7 +173,11 @@ tve_wald <- function(f) {
 # the observed risk a 3-df natural spline, and ICI = mean |observed - predicted|.
 calib <- function(time, status, S0, t0) {
   p <- pmin(pmax(1 - S0, 1e-6), 1 - 1e-6)
-  d <- data.frame(time = time, status = status, cll = log(-log(1 - p)))
+  # Follow-up is censored at t0 so the calibration model targets risk by t0;
+  # over the whole follow-up, time-varying effects bias the slope (Austin,
+  # Harrell and van Klaveren 2020 assume the risk ranking holds beyond t0).
+  d <- data.frame(time = pmin(time, t0), status = status * (time <= t0),
+                  cll = log(-log(1 - p)))
   slope <- unname(stats::coef(coxph(Surv(time, status) ~ cll, data = d))[1])
   fs <- coxph(Surv(time, status) ~ splines::ns(cll, df = 3), data = d)
   obs <- 1 - exp(-predict(fs, newdata = transform(d, time = t0, status = 1L), type = "expected"))
