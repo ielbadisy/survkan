@@ -63,7 +63,33 @@ rng$role <- ifelse(rng$truth > TVE_THRESHOLD, "true TVE (x2)",
 rng$detect <- as.numeric(rng$est > TVE_THRESHOLD)
 det <- summarise_sim(rng, digits = NULL, by = c("scenario", "n", "model", "role"),
                      measures = list(d = ~ mc_rate(detect)))
+det$rule <- "range > 0.25"
+
+# RP comparators also get their conventional rule: Wald test of the covariate's
+# time-varying terms at the 5% level.
+wd <- A[A$measure == "tve_wald_p", ]
+if (nrow(wd)) {
+  wd <- merge(wd[, c("scenario", "n", "model", "var", "est")],
+              unique(rng[, c("scenario", "n", "var", "role")]))
+  wd$detect <- as.numeric(wd$est < 0.05)
+  dw <- summarise_sim(wd, digits = NULL, by = c("scenario", "n", "model", "role"),
+                      measures = list(d = ~ mc_rate(detect)))
+  dw$rule <- "Wald p < 0.05"
+  det <- rbind(det, dw)
+}
 write.csv(det, file.path(res_dir, paste0("tab-tve-detection", tag, ".csv")), row.names = FALSE)
+
+# ---- arm A: calibration at the 25/50/75% event-time quantiles -------------------
+cal <- A[A$measure %in% c("cal_slope", "ici") & is.finite(A$est), ]
+if (nrow(cal)) {
+  ct <- do.call(rbind, lapply(c("cal_slope", "ici"), function(ms) {
+    s <- summarise_sim(cal[cal$measure == ms, ], digits = NULL,
+                       by = c("scenario", "n", "model", "time"),
+                       measures = list(m = ~ mc_mean(est)))
+    cbind(measure = ms, s)
+  }))
+  write.csv(ct, file.path(res_dir, paste0("tab-calibration", tag, ".csv")), row.names = FALSE)
+}
 
 # ---- arm B: bootstrap coverage -------------------------------------------------
 Bf <- file.path(res_dir, paste0("simB", tag, ".rds"))
