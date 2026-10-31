@@ -4,8 +4,7 @@
 \usepackage{amsmath,amssymb,bm}
 \usepackage{xcolor}
 
-% Draft markers: \prov{} = provisional number from the pilot benchmark (bench v3,
-% 20 replications), to be replaced by the final ADEMP run; \todo{} = open item.
+% Draft marker: \todo{} = open item.
 \newcommand{\prov}[1]{\textcolor{blue}{#1}}
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 
@@ -40,7 +39,7 @@
 
 \presentaddress{\todo{present address, if different}}
 
-\abstract[Abstract]{Flexible parametric survival models in the Royston-Parmar family model a transformed survival function as a spline in log time plus a linear covariate predictor. They give smooth survival and hazard functions from a full likelihood, but nonlinear and time-varying covariate effects must be specified by hand. Neural survival models relax these forms, yet most either keep proportional hazards or model the log hazard and approximate the cumulative hazard by numerical integration. We propose the flexible parametric Kolmogorov-Arnold network (FP-KAN), which replaces the linear predictor of the Royston-Parmar model by a Kolmogorov-Arnold network with $K+1$ outputs: one proportional output and $K$ outputs that multiply a restricted cubic spline basis of log time. The likelihood has a closed form, allows delayed entry, and is separable over rows, so mini-batch gradients are unbiased. With linear edges the model contains the Royston-Parmar model with proportional or time-varying effects, and equals it when the knots of the time-varying spline are nested in the baseline knots; a second-difference smoothness penalty shrinks each edge toward this linear model, and a group lasso shrinks the time-varying part of each covariate toward proportionality. Covariate effects are summarized by a time-indexed average marginal effect, which reduces to the Royston-Parmar time-varying coefficient in the linear case, with bootstrap percentile intervals. In simulations with nonlinear and time-varying effects, FP-KAN reduced the mean integrated squared error of predicted survival about tenfold relative to Cox and Royston-Parmar models, at a small cost when the true model is linear. We illustrate the method on breast cancer data. The method is implemented in the R package survkan.}
+\abstract[Abstract]{Flexible parametric survival models in the Royston-Parmar family model a transformed survival function as a spline in log time plus a linear covariate predictor. They give smooth survival and hazard functions from a full likelihood, but nonlinear and time-varying covariate effects must be specified by hand. Neural survival models relax these forms, yet most either keep proportional hazards or model the log hazard and approximate the cumulative hazard by numerical integration. We propose the flexible parametric Kolmogorov-Arnold network (FP-KAN), which replaces the linear predictor of the Royston-Parmar model by a Kolmogorov-Arnold network with $K+1$ outputs: one proportional output and $K$ outputs that multiply a restricted cubic spline basis of log time. The likelihood has a closed form, allows delayed entry, and is separable over rows, so mini-batch gradients are unbiased. With linear edges the model contains the Royston-Parmar model with proportional or time-varying effects, and equals it when the knots of the time-varying spline are nested in the baseline knots; a second-difference smoothness penalty shrinks each edge toward this linear model, and a group lasso shrinks the time-varying part of each covariate toward proportionality. Covariate effects are summarized by a time-indexed average marginal effect, which reduces to the Royston-Parmar time-varying coefficient in the linear case, with bootstrap percentile intervals. In a simulation study with linear, nonlinear, time-varying and interacting effects, no method was best everywhere, but FP-KAN with adaptive weights had the smallest worst-case loss: its mean integrated squared error of predicted survival was at most 2.3 times that of the best method in any setting, against 3.2 for a Royston-Parmar model with prespecified spline and time-varying terms and 16 to 18 for Cox and linear Royston-Parmar models. Its calibration slopes ranged from 0.92 to 1.12. A rule on the size of the estimated time-varying effect flagged at most 4\% of proportional covariates, including under an unmodeled interaction, where Wald tests in Royston-Parmar models flagged up to 62\%. Bootstrap intervals for the average marginal effect undercovered where the penalties induced bias. In breast cancer data with external validation, FP-KAN matched the discrimination of an expert fractional polynomial model without hand-crafted transformations. The method is implemented in the R package survkan.}
 
 \keywords{flexible parametric survival model, Kolmogorov-Arnold network, time-varying effects, nonlinear effects, group lasso, average marginal effect}
 
@@ -129,7 +128,7 @@ With $\eta_i=\eta(t_i,\bm x_i)$, $\eta_i'=\eta'(t_i,\bm x_i)$ and $\eta_{0i}=\et
 \end{equation}
 No numerical integration is needed, because $S$ is modeled directly and the hazard follows from $\eta'$. This is the main computational difference from KAN models of the log hazard, where $H(t\mid\bm x)=\int_0^th(u\mid\bm x)\,du$ must be approximated.\cite{mastroleo2026,logothetis2026}
 
-\paragraph{Monotonicity.} The model defines a proper survival function only if $\eta'(t,\bm x)>0$. As in the linear RP model, positivity is enforced where the data are rather than globally. The logarithm in \eqref{eq:loglik} is replaced by a $C^1$ barrier that equals $\log u$ for $u>\varepsilon$ and continues linearly below $\varepsilon=10^{-3}$, and the quadratic penalty $R_i=\rho\{(\varepsilon-\eta_i')_+^2+(\varepsilon-\eta'(\tilde t_i,\bm x_i))_+^2\}$, $\rho=100$, is added at the exit time and at one monitor time $\tilde t_i$ per row, drawn once from the observed event times. In all fits reported below the penalty was zero at convergence \todo{confirm from final runs}.
+\paragraph{Monotonicity.} The model defines a proper survival function only if $\eta'(t,\bm x)>0$. As in the linear RP model, positivity is enforced where the data are rather than globally. The logarithm in \eqref{eq:loglik} is replaced by a $C^1$ barrier that equals $\log u$ for $u>\varepsilon$ and continues linearly below $\varepsilon=10^{-3}$, and the quadratic penalty $R_i=\rho\{(\varepsilon-\eta_i')_+^2+(\varepsilon-\eta'(\tilde t_i,\bm x_i))_+^2\}$, $\rho=100$, is added at the exit time and at one monitor time $\tilde t_i$ per row, drawn once from the observed event times. In the application of Section~\ref{sec:app}, the predicted survival curves of both FP-KAN fits were strictly decreasing on a grid of 0.01 years over the 7-year follow-up for every training row.
 
 \paragraph{Separability.} The data loss is $\mathcal L_{\rm data}=n^{-1}\sum_i\{-\tilde\ell_i+R_i\}$, where $\tilde\ell_i$ uses the barrier.
 
@@ -213,45 +212,55 @@ so $x_2$ has a time-varying effect when $c\neq0$. Five scenarios are considered:
 \item \emph{nle\_tve}: $c=0.8$, $g=\sin(\pi x_1)+1.5x_3^2$;
 \item \emph{inter\_tve}: $c=0.8$, $g=x_1+1.5x_1x_3$ (an interaction, which an additive model cannot represent).
 \end{itemize}
-Censoring times are $U(0,q_{0.9})$, with $q_{0.9}$ the 90th percentile of the simulated event times, giving 40\% to 44\% censoring. Training sizes are $n=500$ and $n=2000$; each replication is evaluated on an independent test set of 1000 rows.
+Censoring times are $U(0,q_{0.9})$, with $q_{0.9}$ the 90th percentile of the simulated event times, giving mean censoring proportions of 40\% to 44\% across scenarios (33\% to 52\% across replications). Training sizes are $n=500$ and $n=2000$; each replication is evaluated on an independent test set of 1000 rows.
 
 \paragraph{Estimands.} The conditional survival function $S(t\mid\bm x)$ on a grid of evaluation times spanning the test follow-up; $\AME_j(t)$, whose true value is available in closed form (for example $\AME_2(t)=0.8\log(0.1t)$ plus the average derivative of $g$ in $x_2$ for the time-varying scenarios); and, for aim (4), the range of $\AME_j(t)$ over $t$ for each covariate, which is zero for proportional covariates.
 
 \paragraph{Methods.} Cox model with linear terms; proportional RP model (\texttt{rp\_ph}, $\texttt{df}=3$); RP model with all covariates time-varying (\texttt{rp\_tve}, $\texttt{tve.df}=2$), both fitted with \texttt{rpsurv}; the corresponding RP models with each covariate entered as a restricted cubic spline (four knots at the 5th, 35th, 65th and 95th percentiles, two nonlinear terms per covariate), proportional (\texttt{rp\_rcs}) and with a time-varying linear term for every covariate (\texttt{rp\_rcs\_tve}), which are the strongest non-neural additive competitors and require the analyst to choose the spline basis; CoxKAN (\texttt{coxkan()}, one hidden layer of width 5); and three FP-KAN variants at package defaults: additive with plain group lasso (\texttt{fpkan}), additive with adaptive group lasso $\nu=2$ (\texttt{fpkan\_ad2}), and one hidden layer of width 5 (\texttt{fpkan\_h5}). No method is tuned.
 
-\paragraph{Performance measures.} For predicted survival: the MISE against the true $S(t\mid\bm x)$ averaged over test rows and evaluation times; Harrell's concordance index\cite{harrell1996} at the median evaluation time; and the integrated Brier score (IBS) with inverse probability of censoring weights.\cite{graf1999,gerds2006} For $\AME_j(t)$: bias and empirical standard error at selected times, and coverage of 95\% bootstrap percentile intervals. For aim (4): the proportion of replications in which the estimated time-varying range of each covariate exceeds a threshold \todo{define threshold}. Monte Carlo standard errors are reported for all measures.\cite{morris2019} \todo{set $n_{\rm sim}$ from the MCSE target, e.g.\ $n_{\rm sim}=500$ gives MCSE of coverage at most 1\% for true coverage 95\%; the bootstrap arm may use fewer.} Simulations are run with the \texttt{mcstatsim} package; scripts are in the Supporting Information.
+\paragraph{Performance measures.} For predicted survival: the MISE against the true $S(t\mid\bm x)$ averaged over test rows and evaluation times; Harrell's concordance index\cite{harrell1996} at the median evaluation time; the integrated Brier score (IBS) with inverse probability of censoring weights;\cite{graf1999,gerds2006} and calibration at the 25th, 50th and 75th percentiles $t_0$ of the test event times, with follow-up administratively censored at $t_0$, summarized by the calibration slope and the integrated calibration index (ICI).\cite{austin2020} Because no method is best in every setting, we also report each method's regret: its MISE (or IBS) divided by that of the best method in the same scenario and training size, and its concordance gap to the best, with the worst and median over the ten settings. For $\AME_j(t)$: bias, empirical standard error and root mean squared error at $t\in\{1,2,4,8\}$. For aim (4), a covariate is flagged as time-varying when the range of $\widehat{\AME}_j(t)$ over $t\in[1,8]$ exceeds 0.25 on the log cumulative hazard scale for the FP-KAN models, and when the Wald test of its time-varying terms has $p<0.05$ for the RP models, their conventional rule; we report the flagging rate separately for true time-varying covariates ($x_2$ when $c\neq0$), proportional signal covariates and noise covariates.
+
+The prediction, $\AME_j(t)$ and detection measures (arm A) use $n_{\rm sim}=500$ replications per setting, which bounds the Monte Carlo standard error of a rate at 2.2 percentage points. Bootstrap coverage of 95\% percentile intervals for $\AME_j(t)$ and for the survival curve at $\bm x=\bm 0$ (arm B) is assessed for the two additive FP-KAN variants in \emph{tve\_linear} and \emph{nle\_tve}, with 200 replications and $B=50$ bootstrap samples each, giving a Monte Carlo standard error of 1.5 percentage points at 95\% coverage. Monte Carlo standard errors are reported for all measures.\cite{morris2019} Simulations are run with the \texttt{mcstatsim} package on six CPU cores; scripts are in the Supporting Information.
 
 \subsection{Results}\label{sec:simres}
 
-\todo{All numbers in this subsection and in Table~\ref{tab:sim} are from the pilot benchmark (20 replications, prediction measures only) and must be replaced by the final ADEMP run.}
+\paragraph{Prediction.} Table~\ref{tab:sim} and Figure~\ref{fig:mise} report prediction performance. No method was best in every setting, and in each additive scenario the correctly specified parametric model was the most accurate: \texttt{rp\_ph} in \emph{ph\_linear} (MISE$\times10^3$ 1.70 at $n=500$ and 0.42 at $n=2000$, against 2.69 and 0.96 for \texttt{fpkan\_ad2}), \texttt{rp\_tve} in \emph{tve\_linear} (2.31 and 0.55, against 2.92 and 1.09), \texttt{rp\_rcs} in \emph{nle\_ph} (4.44 and 1.37, against 6.59 and 1.49) and \texttt{rp\_rcs\_tve} in \emph{nle\_tve} (4.95 and 1.44, against 7.15 and 1.53). Models with linear effects failed when effects were nonlinear: at $n=2000$ the MISE of Cox, \texttt{rp\_ph} and \texttt{rp\_tve} was 22 to 26, about 15 times that of FP-KAN, and their concordance was 0.65 to 0.67 against 0.71 to 0.73. In \emph{inter\_tve} no additive model can represent the interaction; at $n=2000$ the hidden-layer FP-KAN had the lowest MISE (5.63, against 7.60 for CoxKAN and 11.9 for \texttt{rp\_tve}), but at $n=500$ it overfitted (38.3, against 13.6 for \texttt{rp\_tve}).
 
-Table~\ref{tab:sim} reports prediction performance. When effects were nonlinear, FP-KAN had the lowest MISE in every setting. At $n=2000$ the additive FP-KAN reduced MISE from \prov{0.022} (Cox and \texttt{rp\_ph}) to \prov{0.0014} in \emph{nle\_ph}, and from \prov{0.022} (\texttt{rp\_tve}) to \prov{0.0016} in \emph{nle\_tve}, reductions by factors of about 15. Concordance increased from \prov{0.65} to \prov{0.71--0.72}. CoxKAN also captured the nonlinear shapes (MISE \prov{0.0037} in \emph{nle\_ph}) but, being proportional, lost ground when $x_2$ had a time-varying effect (\prov{0.0067} in \emph{nle\_tve}). In \emph{inter\_tve} the additive FP-KAN cannot represent the interaction and performed like \texttt{rp\_tve} (MISE \prov{0.013} versus \prov{0.012}), whereas one hidden layer reduced MISE to \prov{0.0042}, the best of all methods.
+\paragraph{Worst-case performance.} Table~\ref{tab:regret} summarizes performance across the ten settings. The additive FP-KAN with adaptive weights had the smallest worst-case MISE ratio, 2.33 (median 1.47), followed by plain FP-KAN (2.68) and \texttt{rp\_rcs\_tve} (3.21, median 1.73); the worst-case ratio was 7.9 for \texttt{rp\_rcs}, 9.7 for CoxKAN, 13.4 for the hidden-layer FP-KAN and 16 to 18 for Cox, \texttt{rp\_ph} and \texttt{rp\_tve}. The gap to \texttt{rp\_rcs\_tve} came mostly from small samples: at $n=500$ its worst-case ratio was 3.21, reached in \emph{ph\_linear}, where its many spline terms overfitted, against 1.59 for \texttt{fpkan\_ad2}. On IBS and concordance the two methods were indistinguishable (worst IBS ratio 1.051 and 1.048; worst concordance gap 0.025 and 0.026), and both were far ahead of the linear models (1.17 and 0.065 for Cox). FP-KAN thus matched the most flexible spline-based RP model without the analyst choosing a spline basis for each covariate or deciding which effects are time-varying.
 
-When the RP model was correct, FP-KAN paid a modest price for its flexibility. In \emph{ph\_linear} at $n=2000$ its MISE was \prov{0.0012} versus \prov{0.0005} for \texttt{rp\_ph}, with near-identical concordance (\prov{0.663} versus \prov{0.665}) and IBS (\prov{0.179} versus \prov{0.178}). In \emph{tve\_linear} the gap to the correct \texttt{rp\_tve} model was similar (\prov{0.0014} versus \prov{0.0006}), and adaptive weights reduced it (\prov{0.0011}). The hidden-layer variant was least efficient in the linear scenarios at $n=500$. Computing time per fit was \prov{1 to 4} seconds on a laptop CPU, comparable to the RP fits.
+\paragraph{Calibration.} Table~\ref{tab:cal} reports calibration at the median test event time. Calibration slopes for \texttt{fpkan\_ad2} ranged from 0.92 to 1.12 across settings (0.91 to 1.16 over all three time points). Slopes for \texttt{rp\_rcs\_tve} fell to 0.80 to 0.87 at $n=500$ in \emph{ph\_linear}, \emph{tve\_linear} and \emph{nle\_ph}, indicating overfitting, and slopes for the Cox model rose to 1.17 to 1.27 at $n=2000$ in \emph{nle\_tve} and \emph{inter\_tve}. The ICI was similar across methods (0.02 to 0.05).
 
-\todo{AME bias and coverage (Figure~\ref{fig:ame}). Pilot at $n=500$: 95\% bootstrap intervals for $\AME_j(t)$ covered in 0.90 of cases; coverage of the nonlinear partial-dependence surface was 0.71, reflecting smoothing bias. Plain group lasso shrank the early-time effect of $x_2$ in \emph{tve\_linear} strongly (estimated early AME $-0.12$ versus truth $-1$; unpenalized $-0.79$); adaptive weights with $\nu=2$ recovered it ($-0.68$). Rerun at the final $n_{\rm sim}$ and report TVE detection rates.}
+\paragraph{Detection of time-varying effects.} Table~\ref{tab:det} reports how often each covariate was flagged as time-varying. All methods flagged the time-varying effect of $x_2$ in essentially every replication (rates 0.998 to 1.000). FP-KAN flagged proportional signal covariates in at most 4.2\% of replications at $n=500$ and in none at $n=2000$, and noise covariates in at most 2.7\%. The Wald tests of the RP models held close to their nominal 5\% level when their covariate form was correct or nearly so, but not under misspecification: in \emph{inter\_tve} the unmodeled interaction appeared as time variation in $x_1$ and $x_3$, and the proportional signal covariates were flagged in 23\% to 24\% of replications at $n=500$ and 62\% at $n=2000$ by both \texttt{rp\_tve} and \texttt{rp\_rcs\_tve}; \texttt{rp\_tve} also flagged them in 10\% of replications in \emph{nle\_ph} and \emph{nle\_tve} at $n=2000$. FP-KAN is additive as well and cannot represent the interaction, yet its false flagging rate in \emph{inter\_tve} stayed at 4.2\% or below. The FP-KAN rule is a fixed threshold rather than a test, so its error rates are not controlled at a nominal level; the comparison shows that it separates time-varying from proportional effects and, unlike the Wald test, does not degrade as the sample grows under misspecification.
+
+\paragraph{Average marginal effects and coverage.} Figure~\ref{fig:ame} compares mean estimates of $\AME_j(t)$ with the truth. The RP models with a time-varying term were unbiased for the linear time-varying effect of $x_2$. FP-KAN shrank its early-time value toward proportionality: at $t=1$ the bias was 0.95 ($n=500$) and 0.82 ($n=2000$) with the plain group lasso, and 0.30 and 0.38 with adaptive weights; by $t=4$ it was below 0.04 with adaptive weights. In \emph{nle\_tve} the effect of $x_1$, $\sin(\pi x_1)$, has a true average slope of zero, but FP-KAN partly smoothed the sine toward its linear projection, whose slope is $3/\pi$, giving a bias of 0.52 at $n=500$ and 0.19 at $n=2000$. Bootstrap coverage for \texttt{fpkan\_ad2} followed the bias: it was 0.87 to 0.95 for the AMEs of linear covariates and 0.85 to 0.97 for the survival curve at $\bm x=\bm 0$, but for $x_2$ it fell at early times, to 0.77 and 0.87 at $t=1$ for $n=500$ and to 0.39 and 0.69 for $n=2000$ (\emph{tve\_linear} and \emph{nle\_tve}), because the bias shrank more slowly than the interval width; for $x_1$ in \emph{nle\_tve} coverage was 0.04 to 0.26 for $x_1$ in \emph{nle\_tve}. With the plain group lasso, coverage for the early effect of $x_2$ fell to zero. The intervals therefore reflect sampling variability around a penalized target and do not account for smoothing bias.
+
+\paragraph{Computing time.} A fit of \texttt{fpkan\_ad2} took about 0.2 seconds at $n=500$ and 0.6 to 0.7 seconds at $n=2000$ on one CPU core, against 0.1 to 0.2 seconds for the RP models and 0.02 to 0.04 seconds for the Cox model.
 
 %======================================================================
 \section{Application: breast cancer}\label{sec:app}
 
-\todo{Final analysis to be run by script in \texttt{R/}. Planned design below; the provisional multi-dataset comparison is in Table~\ref{tab:real}.}
+We use the Rotterdam tumor bank as development data and the German Breast Cancer Study Group (GBSG) data as external validation data, following Royston and Altman;\cite{royston2013} both are available in the R package \texttt{survival}. The development data are the 1546 node-positive Rotterdam patients (965 events) and the validation data the 686 GBSG patients (299 events). The outcome is recurrence-free survival in years, censored at 7 years. Covariates are age, menopausal status, tumor size (three categories), grade 3, number of positive nodes, progesterone and estrogen receptor levels (fmol/l) and hormonal treatment. Nonlinear effects of nodes and progesterone receptor and non-proportional effects of tumor characteristics are well documented in these data,\cite{sauerbrei1999,royston2013} which makes them a natural test of a model that estimates both without prespecification.
 
-We use the Rotterdam tumor bank as development data and the German Breast Cancer Study Group data as external validation data, as in Royston and Altman,\cite{royston2013} both available in the R package \texttt{survival}. The outcome is recurrence-free survival. Covariates are age, menopausal status, tumor size, number of positive nodes, progesterone and estrogen receptor levels, and hormonal treatment. Nonlinear effects of nodes and receptor levels, and non-proportional effects of tumor characteristics, are well documented in these data, which makes them a natural test of a model that estimates both without prespecification.
+We fit the proportional and time-varying RP models (\texttt{df}=3, all covariates time-varying with \texttt{tve.df}=2 in the latter), an expert proportional RP model with the fractional polynomial transformations of Sauerbrei and Royston\cite{sauerbrei1999} ($\exp(-0.12\,\text{nodes})$ and $\log(\text{pgr}+1)$), and the additive FP-KAN with plain and adaptive ($\nu=2$) group lasso, all on the log cumulative hazard scale and with FP-KAN at package defaults. In the GBSG data we assess discrimination (Harrell's C of the predicted 5-year risk), overall accuracy (IBS over 1 to 5 years) and calibration at 5 years (ratio of observed to mean predicted risk, O/E, and calibration slope). For FP-KAN with adaptive weights we report $\AME_j(t)$ for the continuous covariates and the partial-dependence surface of nodes, with 95\% bootstrap percentile intervals ($B=200$).
 
-We fit the proportional and time-varying RP models and the additive FP-KAN at defaults on the log cumulative hazard scale, report $\AME_j(t)$ and partial-dependence surfaces with 95\% bootstrap intervals ($B=200$), and assess discrimination, calibration and overall accuracy (IBS) in the external data. \todo{Figure~\ref{fig:app}: $\AME_j(t)$ for nodes, progesterone receptor and tumor size with bootstrap bands, against \texttt{rp\_tve} coefficients.}
+Table~\ref{tab:app} gives the external validation results. The data-driven RP models without transformations discriminated least (C 0.659 and 0.660). FP-KAN with adaptive weights reached the discrimination and accuracy of the expert model (C 0.680 versus 0.680; IBS 0.183 versus 0.181) without hand-crafted transformations; plain FP-KAN was close (C 0.677). All models predicted 5-year risk with O/E between 1.03 and 1.11, and calibration slopes were 1.05 for FP-KAN with adaptive weights and 0.92 to 1.13 for the others (Figure~\ref{fig:appcal}).
 
-As a broader check, Table~\ref{tab:real} reports a repeated split-sample comparison on seven datasets from the \texttt{survival} package (20 random 70/30 splits, untuned). FP-KAN improved on the RP and Cox models on the larger datasets: on Rotterdam ($n=2982$) concordance rose from \prov{0.692} (\texttt{rp\_ph}) to \prov{0.710} and IBS fell from \prov{0.160} to \prov{0.153}; smaller gains were seen on GBSG and flchain. On the small datasets (lung, veteran) and on colon and pbc, the proportional RP model was as good or better; for pbc its IBS was \prov{0.130} versus \prov{0.138}. This matches the simulation: FP-KAN helps when there is structure beyond the RP model and enough events to learn it, and otherwise stays close to the RP fit.
+Figure~\ref{fig:app} shows the estimated effects. Each additional positive node raised the log cumulative hazard by about 0.157 at 6 months (95\% interval 0.088 to 0.178), declining slightly to 0.141 at 7 years. The partial-dependence surface was steep up to about 10 nodes and flat beyond (0.71 at 10 and 0.76 at 12 nodes relative to 4 nodes at one year), the saturating shape that the expert transformation $\exp(-0.12\,\text{nodes})$ encodes; the apparent decline beyond 15 nodes is within wide intervals where data are sparse. The effects of both receptors were protective early and attenuated over time: the AME of progesterone receptor was $-7.0\times10^{-4}$ per fmol/l at 6 months and near zero at 7 years, with intervals excluding zero up to 3.75 years, and that of estrogen receptor was $-1.25\times10^{-3}$, attenuating to $-2.8\times10^{-4}$, with intervals excluding zero up to 4.5 years. Age had no clear effect at any time. These are the nonlinear and time-varying patterns reported for these data with fractional polynomials,\cite{sauerbrei1999,royston2013} recovered here without specifying them.
+
+As a broader check, Table~\ref{tab:real} reports a repeated split-sample comparison on seven datasets from the \texttt{survival} package, with 128 to 1959 events: 50 random 70/30 splits, all methods of the simulation study at their defaults, and C and IBS computed in the test part (Rotterdam here with overall survival in all 2982 patients). As in the simulation, no method was best everywhere. The spline-based RP models gained most where there was structure and enough events (Rotterdam, GBSG, flchain) but overfitted the small datasets: on pbc (111 events, 18 covariate columns) \texttt{rp\_rcs\_tve} had C 0.737 and IBS 0.177, against 0.815 and 0.128 for \texttt{rp\_ph}. FP-KAN improved on the linear models on Rotterdam (C 0.706 to 0.710 versus 0.691; IBS 0.153 versus 0.160) and stayed close to them on the small datasets. Over the seven datasets, the worst IBS ratio to the best method was 1.047 for \texttt{fpkan\_ad2}, 1.05 for Cox and \texttt{rp\_ph}, 1.25 for \texttt{rp\_rcs} and 1.44 for \texttt{rp\_rcs\_tve}, and the worst concordance gap was 0.027, 0.023, 0.059 and 0.093. Calibration slopes of \texttt{fpkan\_ad2} at the median event time were 0.90 to 1.08 on five datasets, 0.65 on pbc and 1.33 on colon.
 
 %======================================================================
 \section{Discussion}\label{sec:disc}
 
 We have proposed FP-KAN, a Kolmogorov-Arnold network placed inside the Royston-Parmar model. The model keeps what makes flexible parametric models useful in medical research: a full likelihood with left truncation, smooth survival and hazard functions, a choice of link scale, and effects that can be read covariate by covariate. It adds nonlinear, time-varying and, with hidden layers, interacting effects without prespecification. Because the RP model is nested, lies in the null space of the smoothness penalty, and is contained in the fallback when training does not improve on it, FP-KAN is best seen as a generalization of the RP model that moves away from it only as far as the data support.
 
+The simulation and the data examples support a specific claim. FP-KAN was not the most accurate method in any additive scenario: the correctly specified RP model, with the right covariate transformations and the right time-varying terms, was always better. Its value lies in not requiring that specification. Across all settings its worst-case loss relative to the best method was the smallest of the nine methods (a MISE ratio of 2.3, against 3.2 for the RP model with splines and time-varying terms for every covariate, and 16 to 18 for the linear models). That spline model is the natural way to obtain the same flexibility within the RP framework, and it overfitted with few events. Calibration slopes stayed close to one, and in breast cancer data with external validation FP-KAN matched an expert fractional polynomial model taken from earlier analyses of the same data. The second finding concerns time-varying effects. Under a misspecified covariate form, the Wald test for time-varying terms in the RP model confuses an unmodeled interaction with non-proportionality, and its false flagging rate grows with the sample size, reaching 62\% at $n=2000$; the FP-KAN range rule kept false flags at 4\% or below. A data analyst choosing between proportional and time-varying effects is therefore better served by a flexible covariate model than by a test that relies on the covariate form being right.
+
 The main difference from other KAN survival models is the modeled quantity. SurvKAN and KAPLAN-HR model the log hazard as a function of covariates and time and approximate the cumulative hazard by quadrature;\cite{mastroleo2026,logothetis2026} FP-KAN models the transformed survival function, so the likelihood is exact and cheap. The price is structural: each covariate's time-varying effect has rank at most $K+1$ in time, which is the same restriction as in the RP model and is adequate for the smooth, monotone changes in effect commonly seen in clinical data, but would miss abrupt changes. Compared with CoxKAN,\cite{knottenbelt2024} FP-KAN relaxes proportional hazards and avoids the batch approximation of the partial likelihood.
 
-Several limitations should be noted. First, positivity of $\eta'$ is enforced at observed times, not globally, so extrapolated survival curves can in principle be nonmonotone; this is shared with the RP model. Second, edges are defined on the grid range of the training inputs, and outside it an edge reduces to its base term; extrapolation to covariate values outside the training range is not supported. Third, the bootstrap intervals are conditional on knots and tuning parameters and are centered on a penalized target, so they undercover where the smoothing bias is large, as seen for the nonlinear surfaces \todo{confirm with final results}. Fourth, the group lasso is fitted by a smooth, non-proximal optimizer and does not produce exact zeros; formal selection of time-varying effects would require a proximal step or a post-selection test. Finally, with small samples (a few hundred events) the RP model remained as accurate or more accurate, and we would recommend comparing FP-KAN against it by cross-validated deviance, which \texttt{tunefpkan()} provides.
+Several limitations should be noted. First, positivity of $\eta'$ is enforced at observed times, not globally, so extrapolated survival curves can in principle be nonmonotone; this is shared with the RP model. Second, edges are defined on the grid range of the training inputs, and outside it an edge reduces to its base term; extrapolation to covariate values outside the training range is not supported. Third, the bootstrap intervals are conditional on knots and tuning parameters and are centered on a penalized target, so they undercover where the penalty bias is large: for early-time effects shrunk toward proportionality and for nonlinear effects smoothed toward linearity, coverage fell to between 0.04 and 0.77 at $n=500$, and it did not improve with sample size because the bias shrank more slowly than the interval width. Debiased or undersmoothed intervals are needed before $\AME_j(t)$ intervals can be used for confirmatory inference. Fourth, the group lasso is fitted by a smooth, non-proximal optimizer and does not produce exact zeros; formal selection of time-varying effects would require a proximal step or a post-selection test. Fifth, the threshold for flagging a time-varying effect is fixed rather than calibrated to a nominal error rate. Sixth, the hidden-layer FP-KAN, which can capture interactions, was unstable at $n=500$, and the additive model cannot represent interactions; with few events we would recommend comparing FP-KAN with the proportional RP model by cross-validated deviance, which \texttt{tunefpkan()} provides. Finally, the simulation used six independent uniform covariates; correlated covariates and higher dimensions are not covered.
 
-Extensions include symbolic regression of fitted edges to obtain closed-form effect shapes,\cite{liu2024kan,knottenbelt2024} relative survival and cure models on the RP scale, and competing risks through cause-specific FP-KANs. \todo{trim or extend once results are final.}
+Extensions include symbolic regression of fitted edges to obtain closed-form effect shapes,\cite{liu2024kan,knottenbelt2024} relative survival and cure models on the RP scale, and competing risks through cause-specific FP-KANs.
 
 %======================================================================
 \section*{Acknowledgments}
@@ -339,70 +348,168 @@ FP-KAN & $\ell\{S(t\mid\bm x)\}$ & RCS of $\log t$, per-covariate outputs & full
 \end{table*}
 
 \begin{table*}[t]
-\caption{Simulation: prediction performance, mean over replications. MISE, mean integrated squared error of $S(t\mid\bm x)$ against the truth; C, Harrell's concordance; IBS, integrated Brier score. Best MISE per setting in bold. \prov{Pilot values, 20 replications; to be replaced by the final run with Monte Carlo standard errors.}\label{tab:sim}}
+\caption{Simulation: prediction performance, mean over 500 replications. MISE, mean integrated squared error of $S(t\mid\bm x)$ against the truth; C, Harrell's concordance; IBS, integrated Brier score. Best value per setting in bold. Monte Carlo standard errors are at most 2.3\% of the MISE means (15\% for \texttt{fpkan\_h5}), 0.005 for C and 0.003 for IBS; full results with standard errors are in the Supporting Information.\label{tab:sim}}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}llrrrrrrrrr@{}}
+\toprule
+Scenario & $n$ & Cox & \texttt{rp\_ph} & \texttt{rp\_tve} & \texttt{rp\_rcs} & \texttt{rp\_rcs\_tve} & CoxKAN & \texttt{fpkan} & \texttt{fpkan\_ad2} & \texttt{fpkan\_h5}\\
+\midrule
+\multicolumn{11}{@{}l}{\emph{MISE$\times10^{3}$}}\\
+ph\_linear & 500 & 1.79 & \textbf{1.70} & 2.29 & 4.78 & 5.44 & 6.26 & 2.72 & 2.69 & 22.65\\
+ & 2000 & 0.44 & \textbf{0.42} & 0.56 & 1.08 & 1.23 & 2.17 & 1.03 & 0.96 & 2.64\\
+tve\_linear & 500 & 5.05 & 5.00 & \textbf{2.31} & 8.19 & 5.60 & 9.58 & 3.51 & 2.92 & 30.94\\
+ & 2000 & 3.67 & 3.67 & \textbf{0.55} & 4.34 & 1.25 & 5.31 & 1.48 & 1.09 & 4.01\\
+nle\_ph & 500 & 23.48 & 23.39 & 23.91 & \textbf{4.44} & 5.06 & 11.80 & 7.16 & 6.59 & 32.93\\
+ & 2000 & 22.17 & 22.15 & 22.27 & \textbf{1.37} & 1.50 & 3.44 & 1.52 & 1.49 & 2.89\\
+nle\_tve & 500 & 27.00 & 26.93 & 23.47 & 8.25 & \textbf{4.95} & 15.70 & 7.59 & 7.15 & 43.97\\
+ & 2000 & 25.55 & 25.54 & 21.77 & 5.10 & \textbf{1.44} & 6.65 & 1.68 & 1.53 & 4.60\\
+inter\_tve & 500 & 17.33 & 17.31 & \textbf{13.61} & 20.32 & 16.65 & 17.02 & 15.09 & 14.83 & 38.33\\
+ & 2000 & 16.01 & 16.02 & 11.90 & 16.69 & 12.60 & 7.60 & 13.01 & 13.15 & \textbf{5.63}\\
+\midrule
+\multicolumn{11}{@{}l}{\emph{C-index}}\\
+ph\_linear & 500 & 0.660 & \textbf{0.660} & 0.658 & 0.651 & 0.649 & 0.647 & 0.658 & 0.657 & 0.607\\
+ & 2000 & \textbf{0.663} & 0.663 & 0.663 & 0.661 & 0.660 & 0.658 & 0.662 & 0.662 & 0.658\\
+tve\_linear & 500 & 0.643 & 0.642 & \textbf{0.649} & 0.632 & 0.641 & 0.627 & 0.648 & 0.649 & 0.578\\
+ & 2000 & 0.646 & 0.645 & \textbf{0.653} & 0.643 & 0.651 & 0.640 & 0.652 & 0.652 & 0.646\\
+nle\_ph & 500 & 0.645 & 0.645 & 0.643 & \textbf{0.706} & 0.704 & 0.687 & 0.697 & 0.699 & 0.629\\
+ & 2000 & 0.648 & 0.648 & 0.648 & \textbf{0.712} & 0.712 & 0.708 & 0.712 & 0.712 & 0.709\\
+nle\_tve & 500 & 0.659 & 0.659 & 0.664 & 0.714 & \textbf{0.718} & 0.697 & 0.711 & 0.711 & 0.631\\
+ & 2000 & 0.665 & 0.664 & 0.669 & 0.721 & 0.724 & 0.718 & \textbf{0.725} & 0.725 & 0.722\\
+inter\_tve & 500 & 0.645 & 0.644 & 0.649 & 0.635 & 0.642 & 0.647 & 0.649 & \textbf{0.649} & 0.598\\
+ & 2000 & 0.648 & 0.648 & 0.653 & 0.647 & 0.652 & 0.672 & 0.652 & 0.654 & \textbf{0.678}\\
+\midrule
+\multicolumn{11}{@{}l}{\emph{IBS}}\\
+ph\_linear & 500 & 0.180 & \textbf{0.180} & 0.181 & 0.184 & 0.184 & 0.185 & 0.181 & 0.181 & 0.204\\
+ & 2000 & 0.178 & \textbf{0.178} & 0.179 & 0.179 & 0.179 & 0.181 & 0.179 & 0.179 & 0.181\\
+tve\_linear & 500 & 0.184 & 0.184 & \textbf{0.182} & 0.188 & 0.186 & 0.189 & 0.183 & 0.183 & 0.214\\
+ & 2000 & 0.183 & 0.183 & \textbf{0.180} & 0.184 & 0.181 & 0.185 & 0.181 & 0.181 & 0.184\\
+nle\_ph & 500 & 0.189 & 0.189 & 0.190 & \textbf{0.167} & 0.168 & 0.175 & 0.170 & 0.170 & 0.200\\
+ & 2000 & 0.188 & 0.188 & 0.188 & \textbf{0.163} & 0.164 & 0.166 & 0.164 & 0.164 & 0.165\\
+nle\_tve & 500 & 0.187 & 0.187 & 0.184 & 0.165 & \textbf{0.163} & 0.174 & 0.166 & 0.165 & 0.206\\
+ & 2000 & 0.185 & 0.185 & 0.182 & 0.161 & \textbf{0.159} & 0.164 & 0.159 & 0.159 & 0.162\\
+inter\_tve & 500 & 0.187 & 0.187 & \textbf{0.184} & 0.191 & 0.188 & 0.187 & 0.186 & 0.186 & 0.212\\
+ & 2000 & 0.186 & 0.186 & 0.182 & 0.186 & 0.183 & 0.176 & 0.183 & 0.184 & \textbf{0.175}\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\begin{table}[t]
+\caption{Simulation: worst-case and median regret over the ten settings (five scenarios, two training sizes). MISE and IBS: ratio to the best method in the setting; C: gap to the best method.\label{tab:regret}}
 \centering
 \footnotesize
-\begin{tabular*}{\textwidth}{@{\extracolsep\fill}llrrrrrrr@{}}
+\begin{tabular*}{\columnwidth}{@{\extracolsep\fill}lrrrrrr@{}}
 \toprule
-Scenario & $n$ & Cox & \texttt{rp\_ph} & \texttt{rp\_tve} & CoxKAN & \texttt{fpkan} & \texttt{fpkan\_ad2} & \texttt{fpkan\_h5}\\
+ & \multicolumn{4}{c}{MISE ratio} & IBS ratio & C gap\\
+\cmidrule{2-5}
+Method & worst & worst $n{=}500$ & worst $n{=}2000$ & median & worst & worst\\
 \midrule
-\multicolumn{9}{@{}l}{\emph{MISE}$\times 10^{3}$}\\
-ph\_linear & 500  & 2.04 & \textbf{1.88} & 2.45 & 6.10 & 2.56 & 2.42 & 5.64\\
-           & 2000 & 0.50 & \textbf{0.48} & 0.61 & 2.05 & 1.18 & 1.05 & 1.66\\
-tve\_linear& 500  & 5.61 & 5.66 & \textbf{2.92} & 9.67 & 3.72 & 3.38 & 8.55\\
-           & 2000 & 3.87 & 3.87 & \textbf{0.58} & 5.55 & 1.37 & 1.09 & 3.02\\
-nle\_ph    & 500  & 23.4 & 23.3 & 23.7 & 11.7 & 7.52 & \textbf{6.82} & 10.9\\
-           & 2000 & 22.4 & 22.4 & 22.4 & 3.68 & 1.43 & \textbf{1.33} & 2.80\\
-nle\_tve   & 500  & 26.8 & 26.7 & 23.6 & 15.6 & 7.19 & \textbf{7.07} & 11.6\\
-           & 2000 & 25.8 & 25.8 & 22.0 & 6.74 & 1.61 & \textbf{1.52} & 3.14\\
-inter\_tve & 500  & 16.9 & 16.8 & 13.5 & 17.4 & 15.1 & 14.6 & \textbf{13.4}\\
-           & 2000 & 16.2 & 16.2 & 11.8 & 8.17 & 13.1 & 13.1 & \textbf{4.19}\\
+\texttt{cox} & 17.70 & 5.46 & 17.70 & 4.07 & 1.167 & 0.065\\
+\texttt{rp\_ph} & 17.70 & 5.45 & 17.70 & 4.06 & 1.167 & 0.065\\
+\texttt{rp\_tve} & 16.28 & 5.39 & 16.28 & 1.73 & 1.148 & 0.065\\
+\texttt{rp\_rcs} & 7.89 & 3.55 & 7.89 & 2.71 & 1.068 & 0.032\\
+\texttt{rp\_rcs\_tve} & 3.21 & 3.21 & 2.96 & 1.73 & 1.048 & 0.026\\
+\texttt{coxkan} & 9.65 & 4.15 & 9.65 & 3.43 & 1.068 & 0.022\\
+\texttt{fpkan} & 2.68 & 1.61 & 2.68 & 1.57 & 1.050 & 0.026\\
+\texttt{fpkan\_ad2} & 2.33 & 1.59 & 2.33 & 1.47 & 1.051 & 0.025\\
+\texttt{fpkan\_h5} & 13.39 & 13.39 & 7.28 & 6.81 & 1.269 & 0.087\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{table*}[t]
+\caption{Simulation: calibration slope (ICI) at the median test event time, mean over 500 replications. A slope below 1 indicates overfitting.\label{tab:cal}}
+\centering
+\footnotesize
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}llccccc@{}}
+\toprule
+Scenario & $n$ & Cox & \texttt{rp\_tve} & \texttt{rp\_rcs\_tve} & CoxKAN & \texttt{fpkan\_ad2}\\
 \midrule
-\multicolumn{9}{@{}l}{\emph{C-index}}\\
-ph\_linear & 2000 & 0.665 & 0.665 & 0.664 & 0.660 & 0.663 & 0.663 & 0.662\\
-tve\_linear& 2000 & 0.645 & 0.644 & 0.652 & 0.638 & 0.652 & 0.652 & 0.647\\
-nle\_ph    & 2000 & 0.653 & 0.653 & 0.652 & 0.710 & 0.714 & 0.714 & 0.711\\
-nle\_tve   & 2000 & 0.658 & 0.658 & 0.665 & 0.717 & 0.724 & 0.723 & 0.723\\
-inter\_tve & 2000 & 0.650 & 0.650 & 0.657 & 0.672 & 0.655 & 0.658 & 0.682\\
-\midrule
-\multicolumn{9}{@{}l}{\emph{IBS}}\\
-ph\_linear & 2000 & 0.178 & 0.178 & 0.178 & 0.180 & 0.179 & 0.179 & 0.179\\
-tve\_linear& 2000 & 0.182 & 0.182 & 0.179 & 0.184 & 0.180 & 0.180 & 0.182\\
-nle\_ph    & 2000 & 0.186 & 0.186 & 0.186 & 0.164 & 0.162 & 0.162 & 0.164\\
-nle\_tve   & 2000 & 0.187 & 0.187 & 0.184 & 0.165 & 0.160 & 0.160 & 0.161\\
-inter\_tve & 2000 & 0.185 & 0.185 & 0.181 & 0.176 & 0.183 & 0.183 & 0.173\\
+ph\_linear & 500 & 0.95 (0.031) & 0.93 (0.031) & 0.80 (0.037) & 1.01 (0.040) & 0.92 (0.033)\\
+ & 2000 & 0.99 (0.024) & 0.99 (0.024) & 0.95 (0.025) & 0.96 (0.027) & 0.97 (0.025)\\
+tve\_linear & 500 & 1.03 (0.031) & 1.00 (0.029) & 0.85 (0.034) & 1.12 (0.042) & 0.98 (0.031)\\
+ & 2000 & 1.08 (0.026) & 1.05 (0.024) & 1.02 (0.024) & 1.05 (0.029) & 1.03 (0.025)\\
+nle\_ph & 500 & 0.99 (0.052) & 0.92 (0.049) & 0.87 (0.032) & 0.92 (0.039) & 0.99 (0.030)\\
+ & 2000 & 1.04 (0.053) & 0.98 (0.050) & 0.97 (0.023) & 0.97 (0.027) & 1.01 (0.023)\\
+nle\_tve & 500 & 1.19 (0.049) & 1.02 (0.031) & 0.94 (0.028) & 1.03 (0.041) & 1.05 (0.029)\\
+ & 2000 & 1.27 (0.051) & 1.08 (0.029) & 1.03 (0.021) & 1.05 (0.028) & 1.08 (0.023)\\
+inter\_tve & 500 & 1.10 (0.048) & 1.04 (0.043) & 0.90 (0.041) & 1.02 (0.047) & 1.03 (0.040)\\
+ & 2000 & 1.17 (0.050) & 1.11 (0.044) & 1.07 (0.043) & 1.00 (0.031) & 1.12 (0.038)\\
 \bottomrule
 \end{tabular*}
 \end{table*}
 
 \begin{table*}[t]
-\caption{Real data: mean (standard error) over 20 random 70/30 splits, untuned. C, Harrell's concordance; IBS, integrated Brier score. \prov{Pilot values.}\label{tab:real}}
+\caption{Simulation: proportion of replications in which a covariate is flagged as time-varying (500 replications; averaged over covariates in each group). FP-KAN (\texttt{fpkan\_ad2}): range of $\widehat{\AME}_j(t)$ over $t\in[1,8]$ above 0.25; RP models: Wald test of the time-varying terms, $p<0.05$. Proportional signal: $x_1,x_3$ (and $x_2$ when $c=0$); noise: $x_4,x_5,x_6$; time-varying: $x_2$ when $c\neq0$.\label{tab:det}}
 \centering
 \footnotesize
-\begin{tabular*}{\textwidth}{@{\extracolsep\fill}llcccccc@{}}
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}llccccccccc@{}}
 \toprule
-Dataset & Measure & Cox & \texttt{rp\_ph} & \texttt{rp\_tve} & CoxKAN & \texttt{fpkan} & \texttt{fpkan\_h5}\\
+ & & \multicolumn{3}{c}{Proportional signal} & \multicolumn{3}{c}{Noise} & \multicolumn{3}{c}{Time-varying}\\
+\cmidrule{3-5}\cmidrule{6-8}\cmidrule{9-11}
+Scenario & $n$ & FP-KAN & \texttt{rp\_tve} & \texttt{rp\_rcs\_tve} & FP-KAN & \texttt{rp\_tve} & \texttt{rp\_rcs\_tve} & FP-KAN & \texttt{rp\_tve} & \texttt{rp\_rcs\_tve}\\
 \midrule
-rotterdam & C   & 0.691 (0.002) & 0.692 (0.002) & 0.688 (0.002) & 0.712 (0.003) & 0.710 (0.003) & 0.711 (0.003)\\
-          & IBS & 0.160 (0.001) & 0.160 (0.001) & 0.159 (0.001) & 0.154 (0.001) & 0.153 (0.001) & 0.154 (0.001)\\
-gbsg      & C   & 0.671 (0.006) & 0.671 (0.006) & 0.662 (0.006) & 0.676 (0.009) & 0.678 (0.005) & 0.664 (0.007)\\
-          & IBS & 0.175 (0.002) & 0.176 (0.002) & 0.176 (0.002) & 0.175 (0.003) & 0.173 (0.002) & 0.177 (0.002)\\
-flchain   & C   & 0.793 (0.002) & 0.793 (0.002) & 0.793 (0.002) & 0.794 (0.002) & 0.794 (0.002) & 0.795 (0.002)\\
-          & IBS & 0.094 (0.001) & 0.094 (0.001) & 0.094 (0.001) & 0.093 (0.001) & 0.093 (0.001) & 0.093 (0.001)\\
-pbc       & C   & 0.813 (0.006) & 0.814 (0.006) & 0.782 (0.010) & 0.831 (0.005) & 0.808 (0.007) & 0.823 (0.006)\\
-          & IBS & 0.129 (0.005) & 0.130 (0.005) & 0.140 (0.006) & 0.126 (0.005) & 0.138 (0.007) & 0.126 (0.004)\\
-colon     & C   & 0.649 (0.006) & 0.649 (0.006) & 0.643 (0.006) & 0.644 (0.005) & 0.642 (0.006) & 0.638 (0.005)\\
-          & IBS & 0.175 (0.002) & 0.175 (0.002) & 0.175 (0.002) & 0.177 (0.002) & 0.177 (0.002) & 0.179 (0.002)\\
-lung      & C   & 0.619 (0.009) & 0.619 (0.009) & 0.622 (0.007) & 0.590 (0.010) & 0.606 (0.010) & 0.601 (0.012)\\
-          & IBS & 0.207 (0.004) & 0.207 (0.004) & 0.209 (0.004) & 0.213 (0.004) & 0.212 (0.004) & 0.208 (0.003)\\
-veteran   & C   & 0.717 (0.008) & 0.718 (0.008) & 0.726 (0.008) & 0.653 (0.012) & 0.725 (0.007) & 0.663 (0.012)\\
-          & IBS & 0.152 (0.004) & 0.151 (0.004) & 0.153 (0.004) & 0.170 (0.004) & 0.155 (0.004) & 0.165 (0.004)\\
+ph\_linear & 500 & 0.011 & 0.051 & 0.057 & 0.011 & 0.046 & 0.045 & -- & -- & --\\
+ & 2000 & 0.000 & 0.047 & 0.045 & 0.000 & 0.053 & 0.056 & -- & -- & --\\
+tve\_linear & 500 & 0.009 & 0.049 & 0.059 & 0.012 & 0.044 & 0.045 & 1.000 & 0.998 & 1.000\\
+ & 2000 & 0.000 & 0.044 & 0.044 & 0.000 & 0.040 & 0.042 & 1.000 & 1.000 & 1.000\\
+nle\_ph & 500 & 0.029 & 0.055 & 0.053 & 0.027 & 0.053 & 0.043 & -- & -- & --\\
+ & 2000 & 0.000 & 0.103 & 0.055 & 0.000 & 0.043 & 0.044 & -- & -- & --\\
+nle\_tve & 500 & 0.030 & 0.057 & 0.058 & 0.016 & 0.056 & 0.050 & 1.000 & 1.000 & 1.000\\
+ & 2000 & 0.000 & 0.097 & 0.052 & 0.000 & 0.040 & 0.039 & 1.000 & 1.000 & 1.000\\
+inter\_tve & 500 & 0.042 & 0.244 & 0.233 & 0.006 & 0.042 & 0.043 & 1.000 & 1.000 & 1.000\\
+ & 2000 & 0.000 & 0.618 & 0.618 & 0.000 & 0.047 & 0.047 & 1.000 & 1.000 & 1.000\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\begin{table}[t]
+\caption{Application: external validation in the GBSG data of models developed in node-positive Rotterdam patients. C, Harrell's concordance of the predicted 5-year risk; IBS over 1 to 5 years; O/E, observed over mean predicted 5-year risk; slope, calibration slope.\label{tab:app}}
+\centering
+\footnotesize
+\begin{tabular*}{\columnwidth}{@{\extracolsep\fill}lcccc@{}}
+\toprule
+Model & C & IBS & O/E & Slope\\
+\midrule
+RP, proportional & 0.660 & 0.187 & 1.03 & 0.92\\
+RP, time-varying & 0.659 & 0.187 & 1.04 & 0.95\\
+RP, expert FP transformations & \textbf{0.680} & \textbf{0.181} & 1.04 & 1.11\\
+FP-KAN & 0.677 & 0.184 & 1.11 & 1.13\\
+FP-KAN, adaptive ($\nu=2$) & \textbf{0.680} & 0.183 & 1.08 & 1.05\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{table*}[t]
+\caption{Real data: mean over 50 random 70/30 splits (48 or 49 for \texttt{fpkan\_h5} and \texttt{rp\_tve} on pbc, where some fits failed), all methods at their defaults. Rows and events of each dataset in parentheses. C, Harrell's concordance; IBS, integrated Brier score. Best value per row in bold. Standard errors over splits are at most 0.014 for C and 0.011 for IBS.\label{tab:real}}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}llrrrrrrrrr@{}}
+\toprule
+Dataset (rows/events) & & Cox & \texttt{rp\_ph} & \texttt{rp\_tve} & \texttt{rp\_rcs} & \texttt{rp\_rcs\_tve} & CoxKAN & \texttt{fpkan} & \texttt{fpkan\_ad2} & \texttt{fpkan\_h5}\\
+\midrule
+veteran (137/128) & C & 0.705 & 0.705 & \textbf{0.711} & 0.694 & 0.703 & 0.648 & 0.709 & 0.708 & 0.601\\
+ & IBS & 0.162 & \textbf{0.161} & \textbf{0.161} & 0.168 & 0.170 & 0.177 & 0.164 & 0.166 & 0.217\\
+lung (168/121) & C & 0.615 & 0.617 & \textbf{0.628} & 0.594 & 0.607 & 0.589 & 0.601 & 0.606 & 0.586\\
+ & IBS & \textbf{0.207} & \textbf{0.207} & 0.209 & 0.226 & 0.229 & 0.213 & 0.213 & 0.215 & 0.219\\
+pbc (276/111) & C & 0.814 & 0.815 & 0.783 & 0.771 & 0.737 & \textbf{0.830} & 0.812 & 0.803 & 0.790\\
+ & IBS & 0.128 & 0.128 & 0.139 & 0.153 & 0.177 & \textbf{0.123} & 0.137 & 0.129 & 0.141\\
+gbsg (686/299) & C & 0.673 & 0.673 & 0.661 & \textbf{0.692} & 0.689 & 0.679 & 0.679 & 0.677 & 0.640\\
+ & IBS & 0.172 & 0.172 & 0.173 & \textbf{0.166} & 0.167 & 0.171 & 0.170 & 0.172 & 0.181\\
+colon (888/430) & C & 0.653 & 0.653 & 0.648 & \textbf{0.656} & 0.654 & 0.649 & 0.652 & 0.653 & 0.627\\
+ & IBS & \textbf{0.173} & \textbf{0.173} & \textbf{0.173} & \textbf{0.173} & 0.174 & 0.175 & 0.176 & 0.177 & 0.186\\
+rotterdam (2982/1272) & C & 0.691 & 0.691 & 0.685 & \textbf{0.714} & 0.706 & 0.711 & 0.710 & 0.706 & 0.708\\
+ & IBS & 0.160 & 0.160 & 0.159 & 0.153 & \textbf{0.152} & 0.154 & 0.153 & 0.153 & 0.154\\
+flchain (6521/1959) & C & 0.791 & 0.791 & 0.792 & \textbf{0.795} & \textbf{0.795} & 0.793 & 0.792 & 0.792 & 0.794\\
+ & IBS & 0.094 & 0.094 & 0.094 & \textbf{0.093} & \textbf{0.093} & \textbf{0.093} & 0.094 & 0.097 & \textbf{0.093}\\
 \bottomrule
 \end{tabular*}
 \end{table*}
 
 %======================================================================
-% Figure placeholders (figures are uploaded separately at submission).
+% Figures (uploaded separately at submission).
 
 \clearpage
 \begin{figure}[t]
@@ -411,16 +518,29 @@ veteran   & C   & 0.717 (0.008) & 0.718 (0.008) & 0.726 (0.008) & 0.653 (0.012) 
 \caption{Structure of the flexible parametric Kolmogorov-Arnold network.\label{fig:schematic}}
 \end{figure}
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\fbox{\parbox{0.9\textwidth}{\centering\vspace{3cm}\todo{$\widehat{\AME}_j(t)$ (mean over replications) with 95\% bootstrap bands and truth, for $x_1$ and $x_2$ in \emph{tve\_linear} and \emph{nle\_tve}; plain versus adaptive group lasso}\vspace{3cm}}}
-\caption{Simulation: estimated and true time-varying average marginal effects.\label{fig:ame}}
-\end{figure}
+\includegraphics[width=\textwidth]{figures/fig-mise.pdf}
+\caption{Simulation: MISE of $S(t\mid\bm x)$ ($\times10^3$, log scale) by method, scenario and training size; mean over 500 replications with $\pm2$ Monte Carlo standard errors.\label{fig:mise}}
+\end{figure*}
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\fbox{\parbox{0.9\textwidth}{\centering\vspace{3cm}\todo{Rotterdam: $\widehat{\AME}_j(t)$ with bootstrap bands for nodes, progesterone receptor, tumor size; partial-dependence surface for nodes}\vspace{3cm}}}
-\caption{Application: covariate effects estimated by FP-KAN in the Rotterdam data.\label{fig:app}}
-\end{figure}
+\includegraphics[width=\textwidth]{figures/fig-ame.pdf}
+\caption{Simulation: mean estimate of $\AME_j(t)$ for $x_2$ (top) and $x_1$ (bottom) over 500 replications, for the RP models with time-varying terms and the additive FP-KAN with plain and adaptive group lasso; dashed lines are the truth.\label{fig:ame}}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig-app-ame.pdf}\\[2mm]
+\includegraphics[width=0.5\textwidth]{figures/fig-app-nodes.pdf}
+\caption{Application: covariate effects estimated by FP-KAN with adaptive weights in the node-positive Rotterdam data. Top: $\widehat{\AME}_j(t)$ on the log cumulative hazard scale for the continuous covariates. Bottom: partial dependence of the log cumulative hazard on the number of positive nodes, relative to 4 nodes, at 1, 3 and 5 years. Shaded bands are 95\% bootstrap percentile intervals ($B=200$).\label{fig:app}}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig-app-calibration.pdf}
+\caption{Application: calibration of predicted 5-year recurrence risk in the GBSG validation data, by fifth of predicted risk; observed risk from the Kaplan-Meier estimator.\label{fig:appcal}}
+\end{figure*}
 
 \end{document}
