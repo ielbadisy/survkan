@@ -48,6 +48,23 @@ write.csv(wide("mise", 1000, 2), file.path(res_dir, paste0("tab-mise-wide", tag,
 write.csv(wide("cindex"), file.path(res_dir, paste0("tab-cindex-wide", tag, ".csv")), row.names = FALSE)
 write.csv(wide("ibs"), file.path(res_dir, paste0("tab-ibs-wide", tag, ".csv")), row.names = FALSE)
 
+# Worst-case regret over the 10 scenario x n cells: MISE and IBS as a ratio to the
+# best method in the cell, C-index as the gap to the best.
+regret <- do.call(rbind, lapply(c("mise", "ibs", "cindex"), function(ms) {
+  d <- pred[pred$measure == ms, ]
+  best <- ave(d$mean, d$scenario, d$n, FUN = if (ms == "cindex") max else min)
+  d$r <- if (ms == "cindex") best - d$mean else d$mean / best
+  do.call(rbind, lapply(list(all = c(500, 2000), n500 = 500, n2000 = 2000), function(nn) {
+    s <- d[d$n %in% nn, ]
+    data.frame(measure = ms, n = paste(nn, collapse = "+"), model = levels(s$model),
+               worst = as.numeric(tapply(s$r, s$model, max)),
+               median = as.numeric(tapply(s$r, s$model, stats::median)))
+  }))
+}))
+write.csv(regret, file.path(res_dir, paste0("tab-regret", tag, ".csv")), row.names = FALSE)
+cens <- aggregate(est ~ scenario, A[A$measure == "cens_rate", ], mean)
+print(cens, digits = 3)
+
 # ---- arm A: AME bias, empirical SE, RMSE -------------------------------------
 ame <- A[A$measure == "ame", ]
 ame$err <- ame$est - ame$truth
