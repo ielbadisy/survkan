@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build the manuscript with the SiM WileyNJD template (xelatex, not pdflatex).
-T=/home/imad-el-badisy/Desktop/BIOSTAT/PROJECTS/PAPERS/journals-templates/sim-wiley-njd
+T=/home/imad-el-badisy/Desktop/BIOSTAT/PROJECTS/TEMPLATES/journals-templates/sim-wiley-njd
 export TEXINPUTS=.:$T//: BSTINPUTS=.:$T:
 cd "$(dirname "$0")"
 [ -e Fonts ] || ln -s "$T/Fonts" Fonts
