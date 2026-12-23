@@ -1,5 +1,5 @@
 
-# survkan
+# survkan <img src="man/figures/logo.png" align="right" height="139" alt="survkan hex logo: a passion flower" />
 
 Kolmogorov-Arnold networks (KANs) for survival analysis in R. Every edge
 of a KAN carries its own learnable univariate function (a B-spline plus
